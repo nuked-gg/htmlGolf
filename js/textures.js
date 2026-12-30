@@ -16,19 +16,10 @@
 (function () {
   'use strict';
   const T = window.THREE;
-  const BASE = 'assets/textures/';
-  const FILES = {
-    softDot: 'soft-dot.png',
-    flag: 'flag-solstice.png',
-    signPanel: 'sign-panel.png',
-    turfNormal: 'turf-normal.png'
-  };
-  const SPECS = {
-    softDot: { srgb: true, anisotropy: 1 },
-    flag: { srgb: true, anisotropy: 4 },
-    signPanel: { srgb: true, anisotropy: 8 },
-    turfNormal: { srgb: false, anisotropy: 4, repeat: [32, 64] }
-  };
+  const { GAME_INFO } = window.GolfConfig;
+  const BASE = GAME_INFO.TEXTURE_FOLDER_PATH;
+  const FILES = GAME_INFO.TEXTURE_FILES;
+  const SPECS = GAME_INFO.TEXTURE_OPTIONS;
 
   /* EMBED-START */
   const EMBED = {

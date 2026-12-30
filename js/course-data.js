@@ -33,13 +33,7 @@
     return h00 * p1 + h10 * dt * m1 + h01 * p2 + h11 * dt * m2;
   }
 
-  const CLUBS = [
-    { id: 'driver', name: 'Driver',     short: 'DR', speed: 88,   loft: 12, carry: 230, total: 262, lie: 'Tee or fairway' },
-    { id: 'wood',   name: '5-Wood',     short: '5W', speed: 70,   loft: 16, carry: 196, total: 223, lie: 'Fairway or rough' },
-    { id: 'iron',   name: '7-Iron',     short: '7I', speed: 50,   loft: 24, carry: 148, total: 167, lie: 'Approach clubs' },
-    { id: 'wedge',  name: 'Sand Wedge', short: 'SW', speed: 36.5, loft: 34, carry: 103, total: 115, lie: 'Greens & bunkers' },
-    { id: 'putter', name: 'Putter',     short: 'PT', speed: 12.5, loft: 0,  carry: 0,   total: 43,  lie: 'On the green' }
-  ];
+  const { CLUBS } = window.GolfConfig;
 
   /* Coordinates: x = lateral yards (+ right), t = yards down the hole from the tee.
      World position is (x, y, -t).  wind.dir: 0 = helping, 90 = left→right, 180 = into, 270 = right→left. */

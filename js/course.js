@@ -2,13 +2,20 @@
 (function () {
   'use strict';
   const T = window.THREE;
+  const { COURSE_SETTINGS, PHYSICS_SETTINGS } = window.GolfConfig;
   const { HOLES, CLUBS, clamp, lerp, smoothstep, TAU, mulberry32, sampleCurve } = window.GolfData;
 
-  const SUN_DIR = new T.Vector3(-0.55, 0.28, -0.78).normalize();
-  const FOG_COLOR = new T.Color(0xefd8bc);
-  const SEA_LEVEL = -1.4;
-  const BALL_R = 0.16;
-  const X_MIN = -106, X_MAX = 106, T_MIN = -50;
+  const SUN_DIR = new T.Vector3(
+    COURSE_SETTINGS.SUN_DIRECTION.x,
+    COURSE_SETTINGS.SUN_DIRECTION.y,
+    COURSE_SETTINGS.SUN_DIRECTION.z
+  ).normalize();
+  const FOG_COLOR = new T.Color(COURSE_SETTINGS.FOG_COLOR_HEX);
+  const SEA_LEVEL = COURSE_SETTINGS.SEA_LEVEL_YARDS;
+  const BALL_R = PHYSICS_SETTINGS.BALL_RADIUS_YARDS;
+  const X_MIN = COURSE_SETTINGS.WORLD_MIN_X_YARDS;
+  const X_MAX = COURSE_SETTINGS.WORLD_MAX_X_YARDS;
+  const T_MIN = COURSE_SETTINGS.WORLD_MIN_T_YARDS;
 
   /* ───────────── Ocean & sky shaders ───────────── */
   const oceanVert = `
@@ -153,7 +160,7 @@
     const wind = { speed: windOverride ? windOverride.speed : def.wind.speed, dir: windOverride ? windOverride.dir : def.wind.dir };
     const wr = wind.dir * Math.PI / 180;
     const windX = wind.speed * Math.sin(wr), windZ = -wind.speed * Math.cos(wr);
-    const tMax = length + 72;
+    const tMax = length + COURSE_SETTINGS.TERRAIN_BACK_PADDING_YARDS;
     const T_LEN = tMax - T_MIN;
     const centerX = (t) => sampleCurve(def.knots, t);
     const baseElev = (t) => {

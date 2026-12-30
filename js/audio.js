@@ -2,17 +2,14 @@
 (function () {
   'use strict';
 
+  const { AUDIO_SETTINGS } = window.GolfConfig;
+
   class GolfAudio {
     constructor() {
       this.ctx = null; this.master = null; this.sfx = null; this.amb = null; this.pad = null;
       this.noiseBuf = null; this.muted = false; this.ready = false;
       this.chordIndex = 0; this.nextChordTime = 0; this.nextBirdTime = 0;
-      this.chords = [
-        [130.81, 196.00, 246.94, 329.63, 392.00],   // Cmaj9
-        [110.00, 164.81, 196.00, 246.94, 329.63],   // Am9
-        [87.31, 130.81, 164.81, 220.00, 329.63],    // Fmaj7
-        [98.00, 146.83, 196.00, 246.94, 369.99]     // G6/9
-      ];
+      this.chords = AUDIO_SETTINGS.CHORDS_HZ;
     }
 
     init() {
@@ -22,15 +19,15 @@
       try {
         const ctx = new AC();
         this.ctx = ctx;
-        this.master = ctx.createGain(); this.master.gain.value = this.muted ? 0 : 0.85;
+        this.master = ctx.createGain(); this.master.gain.value = this.muted ? 0 : AUDIO_SETTINGS.MASTER_VOLUME;
         const comp = ctx.createDynamicsCompressor();
         comp.threshold.value = -16; comp.knee.value = 16; comp.ratio.value = 3; comp.attack.value = 0.008; comp.release.value = 0.25;
         this.master.connect(comp); comp.connect(ctx.destination);
 
-        this.sfx = ctx.createGain(); this.sfx.gain.value = 0.95; this.sfx.connect(this.master);
-        this.amb = ctx.createGain(); this.amb.gain.value = 0.8; this.amb.connect(this.master);
-        const padFilter = ctx.createBiquadFilter(); padFilter.type = 'lowpass'; padFilter.frequency.value = 980; padFilter.Q.value = 0.4;
-        this.pad = ctx.createGain(); this.pad.gain.value = 0.62; this.pad.connect(padFilter); padFilter.connect(this.master);
+        this.sfx = ctx.createGain(); this.sfx.gain.value = AUDIO_SETTINGS.SFX_VOLUME; this.sfx.connect(this.master);
+        this.amb = ctx.createGain(); this.amb.gain.value = AUDIO_SETTINGS.AMBIENT_VOLUME; this.amb.connect(this.master);
+        const padFilter = ctx.createBiquadFilter(); padFilter.type = 'lowpass'; padFilter.frequency.value = AUDIO_SETTINGS.PAD_FILTER_HZ; padFilter.Q.value = 0.4;
+        this.pad = ctx.createGain(); this.pad.gain.value = AUDIO_SETTINGS.PAD_VOLUME; this.pad.connect(padFilter); padFilter.connect(this.master);
 
         // Brown-ish noise bed
         const len = Math.floor(ctx.sampleRate * 4);
@@ -43,8 +40,8 @@
 
         // Gentle surf
         const surfSrc = ctx.createBufferSource(); surfSrc.buffer = buf; surfSrc.loop = true;
-        const surfLP = ctx.createBiquadFilter(); surfLP.type = 'lowpass'; surfLP.frequency.value = 520; surfLP.Q.value = 0.25;
-        const surfGain = ctx.createGain(); surfGain.gain.value = 0.075;
+        const surfLP = ctx.createBiquadFilter(); surfLP.type = 'lowpass'; surfLP.frequency.value = AUDIO_SETTINGS.SURF_FILTER_HZ; surfLP.Q.value = 0.25;
+        const surfGain = ctx.createGain(); surfGain.gain.value = AUDIO_SETTINGS.SURF_GAIN;
         const surfLfo = ctx.createOscillator(); surfLfo.frequency.value = 0.085;
         const surfLfoGain = ctx.createGain(); surfLfoGain.gain.value = 0.032;
         surfLfo.connect(surfLfoGain); surfLfoGain.connect(surfGain.gain); surfLfo.start();
@@ -52,15 +49,15 @@
 
         // Breeze
         const windSrc = ctx.createBufferSource(); windSrc.buffer = buf; windSrc.loop = true;
-        const windBP = ctx.createBiquadFilter(); windBP.type = 'bandpass'; windBP.frequency.value = 760; windBP.Q.value = 0.55;
-        const windGain = ctx.createGain(); windGain.gain.value = 0.02;
+        const windBP = ctx.createBiquadFilter(); windBP.type = 'bandpass'; windBP.frequency.value = AUDIO_SETTINGS.WIND_FILTER_HZ; windBP.Q.value = 0.55;
+        const windGain = ctx.createGain(); windGain.gain.value = AUDIO_SETTINGS.WIND_GAIN;
         const windLfo = ctx.createOscillator(); windLfo.frequency.value = 0.11; const windLfoGain = ctx.createGain(); windLfoGain.gain.value = 0.011;
         windLfo.connect(windLfoGain); windLfoGain.connect(windGain.gain); windLfo.start();
         windSrc.connect(windBP); windBP.connect(windGain); windGain.connect(this.amb); windSrc.start();
 
         this.ready = true;
-        this.nextChordTime = ctx.currentTime + 0.6;
-        this.nextBirdTime = ctx.currentTime + 4.5;
+        this.nextChordTime = ctx.currentTime + AUDIO_SETTINGS.INITIAL_CHORD_DELAY_SECONDS;
+        this.nextBirdTime = ctx.currentTime + AUDIO_SETTINGS.FIRST_BIRD_DELAY_SECONDS;
         this.chordIndex = 0;
       } catch (err) { console.warn('Audio unavailable', err); }
     }
@@ -70,7 +67,7 @@
       if (this.master && this.ctx) {
         const t = this.ctx.currentTime;
         this.master.gain.cancelScheduledValues(t);
-        this.master.gain.setTargetAtTime(this.muted ? 0 : 0.85, t, 0.06);
+        this.master.gain.setTargetAtTime(this.muted ? 0 : AUDIO_SETTINGS.MASTER_VOLUME, t, 0.06);
       }
     }
     toggleMute() { this.setMuted(!this.muted); return this.muted; }
@@ -81,16 +78,16 @@
       if (now >= this.nextChordTime - 0.15) {
         this.scheduleChord(this.nextChordTime, this.chords[this.chordIndex]);
         this.chordIndex = (this.chordIndex + 1) % this.chords.length;
-        this.nextChordTime += 4.9;
+        this.nextChordTime += AUDIO_SETTINGS.CHORD_INTERVAL_SECONDS;
       }
       if (now >= this.nextBirdTime && !this.muted) {
         this.chirpBurst(now + 0.05);
-        this.nextBirdTime = now + 5.5 + Math.random() * 7;
+        this.nextBirdTime = now + AUDIO_SETTINGS.BIRD_INTERVAL_MIN_SECONDS + Math.random() * AUDIO_SETTINGS.BIRD_INTERVAL_RANDOM_SECONDS;
       }
     }
 
     scheduleChord(t0, freqs) {
-      const ctx = this.ctx, dur = 5.0;
+      const ctx = this.ctx, dur = AUDIO_SETTINGS.CHORD_DURATION_SECONDS;
       freqs.forEach((f, i) => {
         const g = ctx.createGain(); g.gain.value = 0;
         const attack = 1.7 + i * 0.08;

@@ -2,6 +2,14 @@
 (function () {
   'use strict';
   const T = window.THREE;
+  const {
+    GAME_INFO,
+    COURSE_SETTINGS,
+    PHYSICS_SETTINGS,
+    CAMERA_SETTINGS,
+    TIMING_AND_FX_SETTINGS,
+    MAP_SETTINGS
+  } = window.GolfConfig;
   const { HOLES, CLUBS, clamp, lerp, smoothstep, TAU, mulberry32, setCourse } = window.GolfData;
   const C = window.GolfCourse;
   const { SUN_DIR, FOG_COLOR, SEA_LEVEL, BALL_R } = C;
@@ -31,29 +39,34 @@
     touchControls: $('touch-controls'), touchLeft: $('touch-left'), touchRight: $('touch-right'), touchSwing: $('touch-swing'),
     soundButtons: Array.from(document.querySelectorAll('[data-action="sound"]'))
   };
-  const MAP_W = 360, MAP_H = 440, MAP_RES = 3;
+  const MAP_W = MAP_SETTINGS.WIDTH_PX, MAP_H = MAP_SETTINGS.HEIGHT_PX, MAP_RES = MAP_SETTINGS.RESOLUTION_SCALE;
 
-  const GRAV = 10.73, DRAG = 0.0015, WIND_ACC = 0.105, PHYS_DT = 1 / 120, POWER_RATE = 128, SWEET_MIN = 91, MAX_AIM = 0.62;
+  const GRAV = PHYSICS_SETTINGS.GRAVITY_YARDS_PER_SEC_SQ;
+  const DRAG = PHYSICS_SETTINGS.AIR_DRAG_FACTOR;
+  const WIND_ACC = PHYSICS_SETTINGS.WIND_ACCELERATION_FACTOR;
+  const PHYS_DT = PHYSICS_SETTINGS.PHYSICS_STEP_SECONDS;
+  const POWER_RATE = PHYSICS_SETTINGS.POWER_FILL_RATE_PCT_PER_SEC;
+  const SWEET_MIN = PHYSICS_SETTINGS.PURE_WINDOW_MIN_PERCENT;
+  const MAX_AIM = PHYSICS_SETTINGS.MAX_AIM_OFFSET_RADIANS;
   // Aim-camera zoom is a multiplier on the camera-to-golfer offset (dolly in/out from the player).
-  const AIM_ZOOM_MIN = 0.55, AIM_ZOOM_MAX = 1.85, AIM_ZOOM_RATE = 0.0016;
+  const AIM_ZOOM_MIN = CAMERA_SETTINGS.AIM_ZOOM_MIN;
+  const AIM_ZOOM_MAX = CAMERA_SETTINGS.AIM_ZOOM_MAX;
+  const AIM_ZOOM_RATE = CAMERA_SETTINGS.AIM_ZOOM_RATE;
   // In-flight orbit: drag (or A/D) sweeps the camera around the moving ball; vertical drag tilts the orbit.
-  const ORBIT_SENS_X = 0.0062, ORBIT_SENS_Y = 0.0046, ORBIT_PITCH_MIN = -0.32, ORBIT_PITCH_MAX = 0.6, ORBIT_KEY_RATE = 1.7;
-  const SURFS = {
-    tee:     { roll: 0.42, rest: 0.24, tan: 0.54, label: 'Tee',     fw: 1.0 },
-    fairway: { roll: 0.42, rest: 0.24, tan: 0.54, label: 'Fairway', fw: 1.0 },
-    green:   { roll: 0.17, rest: 0.24, tan: 0.38, label: 'Green',   fw: 1.0 },
-    rough:   { roll: 0.78, rest: 0.15, tan: 0.38, label: 'Rough',   fw: 0.94 },
-    sand:    { roll: 1.10, rest: 0.02, tan: 0.14, label: 'Bunker',  fw: 0.80 },
-    water:   { roll: 1.0,  rest: 0.0,  tan: 0.0,  label: 'Water',   fw: 1.0 }
-  };
-  const BEST_KEY = 'solstice-links-best-v1';
+  const ORBIT_SENS_X = CAMERA_SETTINGS.ORBIT_SENSITIVITY_X;
+  const ORBIT_SENS_Y = CAMERA_SETTINGS.ORBIT_SENSITIVITY_Y;
+  const ORBIT_PITCH_MIN = CAMERA_SETTINGS.ORBIT_PITCH_MIN_RADIANS;
+  const ORBIT_PITCH_MAX = CAMERA_SETTINGS.ORBIT_PITCH_MAX_RADIANS;
+  const ORBIT_KEY_RATE = CAMERA_SETTINGS.ORBIT_KEY_RATE_RAD_PER_SEC;
+  const SURFS = PHYSICS_SETTINGS.SURFACES;
+  const BEST_KEY = GAME_INFO.BEST_SCORE_STORAGE_KEY;
   let A = null; // GolfAudio instance, created at boot
 
   /* ───────────── Game state ───────────── */
   const G = {
     renderer: null, scene: null, camera: null, sky: null, sun: null, hemi: null, fill: null,
     hole: null, holeIndex: 0, winds: [], state: 'boot', stateTime: 0, pausedFrom: null, modalType: null,
-    time: 0, last: 0, introT: 0, introDur: 1.65,
+    time: 0, last: 0, introT: 0, introDur: TIMING_AND_FX_SETTINGS.HOLE_INTRO_DURATION_SECONDS,
     round: { scores: [], started: false, best: null }, course: { seed: 0, code: '0000', holes: HOLES },
     holeStrokes: 0, pathPts: [],
     ball: null, golfer: null, aim: null, particles: null, windMotes: null,
@@ -95,7 +108,7 @@
   function initScene() {
     const canvas = dom.canvas;
     G.renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    G.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    G.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, CAMERA_SETTINGS.MAX_DEVICE_PIXEL_RATIO));
     G.renderer.setSize(window.innerWidth, window.innerHeight, false);
     G.renderer.outputColorSpace = T.SRGBColorSpace;
     G.renderer.toneMapping = T.ACESFilmicToneMapping;
@@ -105,12 +118,12 @@
 
     G.scene = new T.Scene();
     G.scene.fog = new T.Fog(FOG_COLOR, 230, 1020);
-    G.camera = new T.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 3600);
+    G.camera = new T.PerspectiveCamera(CAMERA_SETTINGS.DEFAULT_FOV_DEGREES, window.innerWidth / window.innerHeight, 0.1, 3600);
     G.camera.position.set(0, 14, 30);
 
     G.hemi = new T.HemisphereLight(0xd4ebff, 0x55613a, 1.12); G.scene.add(G.hemi);
     G.sun = new T.DirectionalLight(0xffdfb2, 2.35);
-    G.sun.castShadow = true; G.sun.shadow.mapSize.set(2048, 2048);
+    G.sun.castShadow = true; G.sun.shadow.mapSize.set(CAMERA_SETTINGS.SHADOW_MAP_SIZE_PX, CAMERA_SETTINGS.SHADOW_MAP_SIZE_PX);
     G.sun.shadow.camera.left = -72; G.sun.shadow.camera.right = 72; G.sun.shadow.camera.top = 72; G.sun.shadow.camera.bottom = -72;
     G.sun.shadow.camera.near = 20; G.sun.shadow.camera.far = 420;
     G.sun.shadow.bias = -0.0005; G.sun.shadow.normalBias = 0.055;
@@ -160,7 +173,7 @@
   }
 
   function buildParticles() {
-    const MAX = 240;
+    const MAX = TIMING_AND_FX_SETTINGS.PARTICLE_MAX_COUNT;
     const geo = new T.BufferGeometry();
     const pos = new Float32Array(MAX * 3), col = new Float32Array(MAX * 3);
     for (let i = 0; i < MAX; i++) pos[i * 3 + 1] = -999;
@@ -204,7 +217,7 @@
   }
 
   function buildWindMotes() {
-    const N = 34, geo = new T.BufferGeometry();
+    const N = TIMING_AND_FX_SETTINGS.WIND_MOTE_COUNT, geo = new T.BufferGeometry();
     geo.setAttribute('position', new T.BufferAttribute(new Float32Array(N * 3), 3));
     const mat = new T.PointsMaterial({ map: G.dotTex, size: 0.24, color: 0xfff1d8, transparent: true, opacity: 0.32, depthWrite: false, sizeAttenuation: true });
     const pts = new T.Points(geo, mat); pts.frustumCulled = false; G.scene.add(pts);
@@ -377,7 +390,7 @@
     dom.toastText.textContent = text;
     dom.toast.className = 'toast is-show' + (type === 'good' ? ' is-good' : type === 'bad' ? ' is-bad' : '');
     clearTimeout(G.toastTimer);
-    G.toastTimer = setTimeout(() => dom.toast.classList.remove('is-show'), ms || 2200);
+    G.toastTimer = setTimeout(() => dom.toast.classList.remove('is-show'), ms || TIMING_AND_FX_SETTINGS.DEFAULT_TOAST_MS);
   }
   function showHoleIntro() {
     const h = G.hole, d = h.def;
@@ -386,7 +399,7 @@
     dom.hiSub.textContent = d.yards + ' yards · ' + d.blurb.split('.')[0].toLowerCase();
     dom.holeIntro.classList.add('is-show');
     clearTimeout(G.introTimer);
-    G.introTimer = setTimeout(() => dom.holeIntro.classList.remove('is-show'), 3000);
+    G.introTimer = setTimeout(() => dom.holeIntro.classList.remove('is-show'), TIMING_AND_FX_SETTINGS.HOLE_INTRO_BANNER_MS);
   }
   function updateScoreHud() {
     const scores = G.round.scores;
@@ -587,7 +600,7 @@
     const mo = G.mo, f = G.mapFns; if (!mo || !f) return;
     const availW = Math.max(60, mo.w - mo.sidePad * 2), availH = Math.max(60, mo.availH);
     const fit = Math.min(availW / f.W, availH / f.H);
-    mo.fit = fit; mo.minS = fit; mo.maxS = fit * 7; mo.s = fit;
+    mo.fit = fit; mo.minS = fit; mo.maxS = fit * MAP_SETTINGS.FULLSCREEN_MAX_ZOOM_MULTIPLIER; mo.s = fit;
     mo.ox = (mo.w - f.W * fit) / 2; mo.oy = mo.availTop + (availH - f.H * fit) / 2;
   }
   function mapClamp() {
@@ -831,7 +844,12 @@
     let vx = launch.vx, vy = launch.vy, vz = launch.vz;
     let hazard = false, landX = startX, landT = startT, landY = gy, carry = 0, t = 0, firstLand = false;
     const windAx = h.wind.x * WIND_ACC, windAz = h.wind.z * WIND_ACC;
-    const ob = (xx, tt) => xx < -98 || xx > 98 || tt < -38 || tt > h.yards + 66;
+    const ob = (xx, tt) => (
+      xx < -COURSE_SETTINGS.PREVIEW_BOUNDS_X_YARDS ||
+      xx > COURSE_SETTINGS.PREVIEW_BOUNDS_X_YARDS ||
+      tt < COURSE_SETTINGS.PREVIEW_BOUNDS_BEHIND_TEE_YARDS ||
+      tt > h.yards + COURSE_SETTINGS.PREVIEW_BOUNDS_PAST_GREEN_YARDS
+    );
     const wet = (xx, tt, yy) => {
       if (ob(xx, tt)) return true;
       if (h.heightAt(xx, tt) < SEA_LEVEL - 0.01 && yy <= SEA_LEVEL + BALL_R * 0.4) return true;
@@ -911,7 +929,7 @@
     pos.y = Math.max(b.pos.y + height, h.heightAt(px, pt) + 1.55);
     const lookDist = putt ? clamp(dist * 0.72, 4, 9) : clamp(dist * 0.44 + 7, 11, 27);
     const look = new T.Vector3().copy(b.pos).addScaledVector(dir, lookDist); look.y = b.pos.y + (putt ? 0.3 : 1.2);
-    return { pos, look, fov: putt ? 49 : 55.5 };
+    return { pos, look, fov: putt ? CAMERA_SETTINGS.PUTTER_FOV_DEGREES : CAMERA_SETTINGS.AIM_FOV_DEGREES };
   }
   function snapAimCamera() {
     G.cam.zoomCur = G.cam.zoomTarget;
@@ -974,7 +992,7 @@
     const camFloor = G.hole.heightAt(clamp(G.cam.pos.x, G.hole.xMin + 3, G.hole.xMax - 3), clamp(-G.cam.pos.z, G.hole.tMin + 4, G.hole.tMax - 4)) + 1.5;
     if (G.cam.pos.y < camFloor) { G.cam.pos.y = camFloor; G.cam.flyOff.y = camFloor - b.pos.y; }
     G.cam.look.copy(b.pos).add(G.cam.flyLookOff);
-    G.cam.fov = damp(G.cam.fov, rolling ? 51 : 58, 3.2, dt);
+    G.cam.fov = damp(G.cam.fov, rolling ? CAMERA_SETTINGS.ROLLING_FOV_DEGREES : CAMERA_SETTINGS.FLIGHT_FOV_DEGREES, 3.2, dt);
     applyCamera();
   }
 
@@ -982,8 +1000,8 @@
   function ordinal(n) { const s = ['th', 'st', 'nd', 'rd'], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); }
   function rollWinds() {
     G.winds = HOLES.map((h) => ({
-      speed: Math.max(1, Math.round(h.wind.speed + (Math.random() * 2 - 1) * 1.7)),
-      dir: ((h.wind.dir + (Math.random() * 2 - 1) * 24) % 360 + 360) % 360
+      speed: Math.max(1, Math.round(h.wind.speed + (Math.random() * 2 - 1) * COURSE_SETTINGS.WIND_SPEED_JITTER_MPH)),
+      dir: ((h.wind.dir + (Math.random() * 2 - 1) * COURSE_SETTINGS.WIND_DIRECTION_JITTER_DEGREES) % 360 + 360) % 360
     }));
   }
   function isCoarse() { return !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches); }
@@ -1061,12 +1079,12 @@
     G.fadeTimer = setTimeout(() => {
       G.fadeTimer = 0;
       enterTitle(true);
-    }, 380);
+    }, TIMING_AND_FX_SETTINGS.TITLE_EXIT_SWAP_MS);
     G.fadeLiftTimer = setTimeout(() => {
       G.fadeLiftTimer = 0;
       dom.fade.classList.remove('is-on');
       G.exitingToTitle = false;
-    }, 600);
+    }, TIMING_AND_FX_SETTINGS.TITLE_EXIT_FADE_LIFT_MS);
   }
   function startRound(startHole, seed) {
     A.init();
@@ -1140,7 +1158,7 @@
     if (G.state !== 'charging') return;
     const p = G.charge.power; G.charge.active = false;
     dom.powerWrap.classList.remove('is-charging', 'is-pure');
-    if (p < 5) { cancelCharge(); showToast('Too soft — no shot taken', '', 1400); return; }
+    if (p < PHYSICS_SETTINGS.MIN_SHOT_POWER_PERCENT) { cancelCharge(); showToast('Too soft — no shot taken', '', 1400); return; }
     fireShot(p, p >= SWEET_MIN);
   }
 
@@ -1222,7 +1240,7 @@
 
   function checkHazards(x, t, y) {
     const h = G.hole, b = G.ball;
-    if (x < -102 || x > 102 || t < -44 || t > h.yards + 70) return 'out';
+    if (x < -COURSE_SETTINGS.OUT_OF_BOUNDS_X_YARDS || x > COURSE_SETTINGS.OUT_OF_BOUNDS_X_YARDS || t < COURSE_SETTINGS.OUT_OF_BOUNDS_BEHIND_TEE_YARDS || t > h.yards + COURSE_SETTINGS.OUT_OF_BOUNDS_PAST_GREEN_YARDS) return 'out';
     const g = h.heightAt(x, t);
     if (g < SEA_LEVEL - 0.02 && y <= SEA_LEVEL + BALL_R * 0.22) return 'sea';
     const wy = h.waterAt(x, t);
@@ -1239,8 +1257,8 @@
     const dxp = b.pos.x - h.pinX, dtp = t - h.pinT, distp = Math.hypot(dxp, dtp);
     const sp3 = Math.hypot(b.vel.x, b.vel.y, b.vel.z);
     if (b.pos.y < h.pinY + 1.15) {
-      if (distp < 0.36 && sp3 < 6.4) { holeOut(); return; }
-      if (distp < 0.20 && sp3 < 10.5) { holeOut(); return; }
+      if (distp < PHYSICS_SETTINGS.CUP_CAPTURE_RADIUS_YARDS && sp3 < PHYSICS_SETTINGS.CUP_CAPTURE_MAX_SPEED) { holeOut(); return; }
+      if (distp < PHYSICS_SETTINGS.CUP_DEAD_CENTER_RADIUS_YARDS && sp3 < PHYSICS_SETTINGS.CUP_DEAD_CENTER_MAX_SPEED) { holeOut(); return; }
     }
 
     // Hazard checks
@@ -1263,7 +1281,7 @@
             b.vel.x -= 1.55 * vn * nx; b.vel.z -= 1.55 * vn * nz;
             b.vel.x *= 0.56; b.vel.z *= 0.56; b.vel.y = Math.abs(b.vel.y) * 0.22 + 1.4; b.airborne = true;
             b.pos.x += nx * 0.22; b.pos.z += nz * 0.22;
-            G.shot.treeCooldown = 0.5;
+            G.shot.treeCooldown = PHYSICS_SETTINGS.TREE_HIT_COOLDOWN_SECONDS;
             spawnParticles(new T.Vector3(b.pos.x, b.pos.y, b.pos.z), 12, { colors: [0x6d9d52, 0x3f7043, 0xa3b56a], speed: 3.2, up: 2.4, life: 0.85, grav: 5 });
             A.tree(); showToast('Tree trouble', 'bad', 1300);
             break;
@@ -1308,7 +1326,7 @@
             G.shot.bounceCount++;
             if (-vn > 2.0) { A.bounce(surf, Math.min(1, -vn / 18)); if (surf === 'sand' && G.shot.bounceCount < 3) spawnParticles(new T.Vector3(b.pos.x, floor, b.pos.z), 7, { colors: [0xf2dfb7, 0xe7cf9f], speed: 2, up: 2, life: 0.6, grav: 8 }); }
           }
-          if (bounceN < 0.85) { b.airborne = false; b.vel.set(tang.x, 0, tang.z); b.pos.y = floor; }
+          if (bounceN < PHYSICS_SETTINGS.ROLL_TRANSITION_SPEED_YARDS_PER_SEC) { b.airborne = false; b.vel.set(tang.x, 0, tang.z); b.pos.y = floor; }
           else { b.vel.copy(tang).addScaledVector(n, bounceN); }
         } else if (b.vel.y < 0) { b.vel.y = 0; }
       }
@@ -1324,7 +1342,7 @@
       b.pos.x += b.vel.x * dt; b.pos.z += b.vel.z * dt;
       const g2 = h.heightAt(b.pos.x, -b.pos.z); b.pos.y = g2 + BALL_R;
       const sp2 = Math.hypot(b.vel.x, b.vel.z);
-      if (sp2 < 0.15 || G.shot.time > 15.5) { b.vel.set(0, 0, 0); b.pos.y = g2 + BALL_R; finishShot(); return; }
+      if (sp2 < PHYSICS_SETTINGS.STOP_SPEED_YARDS_PER_SEC || G.shot.time > PHYSICS_SETTINGS.MAX_SHOT_DURATION_SECONDS) { b.vel.set(0, 0, 0); b.pos.y = g2 + BALL_R; finishShot(); return; }
     }
   }
 
@@ -1344,10 +1362,12 @@
     else { text = 'Rough · ' + Math.round(d) + ' yd to pin'; }
     // Hold on the resting ball, dip to black, then reveal the golfer standing beside it.
     startTransition({
-      pre: 0.55, outDur: 0.42, inDur: 0.5,
+      pre: TIMING_AND_FX_SETTINGS.TRANSITION_PRE_HOLD_SECONDS,
+      outDur: TIMING_AND_FX_SETTINGS.TRANSITION_FADE_OUT_SECONDS,
+      inDur: TIMING_AND_FX_SETTINGS.TRANSITION_FADE_IN_SECONDS,
       keepCamera: (dt) => updateFlightCamera(dt),
       hint: 'Ball at rest',
-      toast: text, type: type, toastMs: 2200,
+      toast: text, type: type, toastMs: TIMING_AND_FX_SETTINGS.DEFAULT_TOAST_MS,
       setup: () => { beginAim(true); }
     });
   }
@@ -1378,11 +1398,13 @@
     G.cam.fov = damp(G.cam.fov, 53, 3, dt);
     G.cam.pos.y = Math.max(G.cam.pos.y, G.hole.heightAt(clamp(G.cam.pos.x, G.hole.xMin + 3, G.hole.xMax - 3), clamp(-G.cam.pos.z, G.hole.tMin + 4, G.hole.tMax - 4)) + 1.6);
     applyCamera();
-    if (G.penaltyTimer > 1.15) {
+    if (G.penaltyTimer > TIMING_AND_FX_SETTINGS.PENALTY_HOLD_SECONDS) {
       G.penaltyTimer = 0;
       // Dip to black while the ball is returned to the last safe spot, then reveal the golfer beside it.
       startTransition({
-        pre: 0, outDur: 0.42, inDur: 0.5,
+        pre: 0,
+        outDur: TIMING_AND_FX_SETTINGS.TRANSITION_FADE_OUT_SECONDS,
+        inDur: TIMING_AND_FX_SETTINGS.TRANSITION_FADE_IN_SECONDS,
         keepCamera: (dt) => {
           const tgt2 = G.shot.hazardAt || G.ball.pos;
           const lk = new T.Vector3(tgt2.x, Math.max(tgt2.y, SEA_LEVEL + 0.3), tgt2.z);
@@ -1432,7 +1454,7 @@
     const desiredLook = new T.Vector3(h.pinX, h.pinY + 0.55, -h.pinT);
     G.cam.pos.lerp(desiredPos, 1 - Math.exp(-2.2 * dt)); G.cam.look.lerp(desiredLook, 1 - Math.exp(-4.5 * dt));
     G.cam.fov = damp(G.cam.fov, 46, 3, dt); applyCamera();
-    if (G.holedTimer > 2.35 && !G.modalType) openHoleModal();
+    if (G.holedTimer > TIMING_AND_FX_SETTINGS.HOLED_MODAL_DELAY_SECONDS && !G.modalType) openHoleModal();
   }
 
   /* ───────────── Ball visuals & per-frame updates ───────────── */
@@ -1442,9 +1464,9 @@
     if (sp < 2.5) return;
     b.trailTimer -= dt;
     if (b.trailTimer <= 0) {
-      b.trailTimer = 0.035;
+      b.trailTimer = TIMING_AND_FX_SETTINGS.BALL_TRAIL_SAMPLE_INTERVAL_SECONDS;
       b.trailPts.push({ x: b.pos.x, y: b.pos.y, z: b.pos.z });
-      if (b.trailPts.length > 96) b.trailPts.shift();
+      if (b.trailPts.length > TIMING_AND_FX_SETTINGS.BALL_TRAIL_MAX_POINTS) b.trailPts.shift();
       const arr = b.trailGeo.attributes.position.array;
       for (let i = 0; i < b.trailPts.length; i++) { const p = b.trailPts[i]; arr[i * 3] = p.x; arr[i * 3 + 1] = p.y; arr[i * 3 + 2] = p.z; }
       b.trailGeo.setDrawRange(0, b.trailPts.length); b.trailGeo.attributes.position.needsUpdate = true;
@@ -1686,7 +1708,7 @@
       G.lastPointerX = e.clientX;
       dx = clamp(dx, -54, 54);
       if (!dx || Math.abs(dx) > 60) return; // ignore pointer teleports between UI and canvas
-      G.aimOffset = clamp(G.aimOffset + dx * 0.0021, -MAX_AIM, MAX_AIM);
+      G.aimOffset = clamp(G.aimOffset + dx * PHYSICS_SETTINGS.AIM_POINTER_SENSITIVITY_RAD_PER_PX, -MAX_AIM, MAX_AIM);
       G.aimDirty = true;
     });
 
@@ -1830,7 +1852,7 @@
   function onResize() {
     if (!G.renderer) return;
     const w = window.innerWidth, h = window.innerHeight;
-    G.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    G.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, CAMERA_SETTINGS.MAX_DEVICE_PIXEL_RATIO));
     G.renderer.setSize(w, h, false);
     G.camera.aspect = w / h; G.camera.updateProjectionMatrix();
     if (G.mapOpen && G.mo) layoutFullMap(true);
@@ -1873,7 +1895,7 @@
         break;
       }
       case 'aim': {
-        updateAimFromKeys(dt, 0.62); applyAimDirty();
+        updateAimFromKeys(dt, PHYSICS_SETTINGS.AIM_KEY_TURN_RATE_RAD_PER_SEC); applyAimDirty();
         updatePreview(false); updateAimCamera(dt);
         G.aim.ring.rotation.y = G.time * 0.35;
         G.aim.ring.scale.setScalar(G.aim.ringScale * (1 + 0.05 * Math.sin(G.time * 4.2)));
@@ -1885,7 +1907,7 @@
         if (c.power >= 100) { c.power = 100; c.dir = -1; }
         else if (c.power <= 0) { c.power = 0; c.dir = 1; }
         updatePowerUI(c.power);
-        updateAimFromKeys(dt, 0.4); applyAimDirty();
+        updateAimFromKeys(dt, PHYSICS_SETTINGS.AIM_KEY_TURN_RATE_CHARGING_RAD_PER_SEC); applyAimDirty();
         updatePreview(false); updateAimCamera(dt);
         G.aim.ring.rotation.y = G.time * 0.5;
         G.aim.ring.scale.setScalar(G.aim.ringScale * (1 + 0.06 * Math.sin(G.time * 6.0)));
@@ -1894,7 +1916,7 @@
       case 'flight': {
         G.physAcc = (G.physAcc || 0) + dt;
         let steps = 0;
-        while (G.state === 'flight' && G.physAcc >= PHYS_DT && steps < 14) { G.shot.time += PHYS_DT; physicsStep(PHYS_DT); G.physAcc -= PHYS_DT; steps++; }
+        while (G.state === 'flight' && G.physAcc >= PHYS_DT && steps < PHYSICS_SETTINGS.MAX_PHYSICS_STEPS_PER_FRAME) { G.shot.time += PHYS_DT; physicsStep(PHYS_DT); G.physAcc -= PHYS_DT; steps++; }
         if (G.state !== 'flight' || G.physAcc > 0.25) G.physAcc = 0;
         if (G.state === 'flight') { updateFlightCamera(dt); updateFlightTrail(dt); }
         break;
@@ -1921,6 +1943,7 @@
   function boot() {
     try {
       if (!window.THREE) throw new Error('Three.js failed to load');
+      if (!window.GolfConfig) throw new Error('Config module failed to load');
       if (!window.GolfTextures) throw new Error('Texture module failed to load');
       if (!window.GolfData || !window.GolfCourse) throw new Error('Course data failed to load');
       if (!window.GolfAudio) throw new Error('Audio module failed to load');
@@ -1943,7 +1966,7 @@
         } catch (err) { showBootError(err); }
       };
       const fonts = (document.fonts && document.fonts.ready) ? document.fonts.ready : Promise.resolve();
-      const fontWait = Promise.race([fonts, new Promise((res) => setTimeout(res, 1300))]);
+      const fontWait = Promise.race([fonts, new Promise((res) => setTimeout(res, TIMING_AND_FX_SETTINGS.FONT_LOAD_TIMEOUT_MS))]);
       // Decode the PNG textures from assets/textures before the first hole is built.
       Promise.all([window.GolfTextures.ready(), fontWait]).then(start, (err) => showBootError(err));
     } catch (err) { showBootError(err); }

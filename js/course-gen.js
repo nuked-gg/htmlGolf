@@ -6,17 +6,11 @@
 (function () {
   'use strict';
   const GD = window.GolfData;
+  const { COURSE_SETTINGS, HOLE_NAME_POOLS } = window.GolfConfig;
   const { HOLES, clamp, lerp, TAU, mulberry32, sampleCurve } = GD;
 
-  const TOTAL_YARDS = 3381;
-
-  const NAME_POOLS = {
-    island: ['The Island'],
-    par3: ['Postcard', 'Sea Thistle', 'Amber Hollow', 'Sandpiper', 'Rookery', 'Breakwater', 'Golden Hour', 'Gull Light', 'Salt Lick', 'Little Anvil', 'Fern Gully', 'Three Pebbles'],
-    dogleg: ['Osprey Reach', 'Cypress Bend', "Widow's Knee", 'Pelican Hook', "Smuggler's Elbow", "Heron's Crook", "Traitor's Turn", 'Lighthouse Run', 'Heather Brae', 'Cormorant Crook', 'Dune Shadow', 'Gullwing'],
-    sBend: ['Sundown Switch', 'The Horseshoe', "Marlin's Arc", 'Saltmarsh Turn', 'Driftwood', 'Kestrel Ridge', 'Double Back', 'Tidal Turn', 'Red Fox Bend', 'The Narrows', 'Twin Elbows', 'Moonrise'],
-    serpent: ['Serpent', 'Sidewinder', 'Tidewater Tangle', 'Windward Weave', 'Old Lantern Loop', 'Foghorn Twist', 'Bramble Snake', 'Three Sisters', 'Dune Weave', 'Copperhead', 'Mermaid Mile', 'Long Way Home']
-  };
+  const TOTAL_YARDS = COURSE_SETTINGS.TOTAL_YARDS;
+  const NAME_POOLS = HOLE_NAME_POOLS;
 
   const rand = (rng, a, b) => a + (b - a) * rng();
   const randInt = (rng, a, b) => Math.floor(rand(rng, a, b + 1));
@@ -405,7 +399,7 @@
     const undulation = island ? 0 : r2(rand(rng, 0.55, 1.6));
     const teeH = island ? r2(rand(rng, 4.0, 4.8)) : r2(rand(rng, 3.2, 8.6));
     const greenH = island ? r2(rand(rng, 1.8, 2.4)) : (par === 3 && rng() < 0.24 ? r2(rand(rng, 6.2, 8.8)) : r2(rand(rng, 1.6, 3.5)));
-    const wind = { speed: randInt(rng, 3, 8), dir: randInt(rng, 0, 359) };
+    const wind = { speed: randInt(rng, COURSE_SETTINGS.MIN_WIND_SPEED_MPH, COURSE_SETTINGS.MAX_WIND_SPEED_MPH), dir: randInt(rng, 0, 359) };
     const coast = {
       front: -46, back: Math.round(L + 96 + rand(rng, 0, 14)),
       left: -Math.round(rand(rng, 106, 108)), right: Math.round(rand(rng, 106, 108)), width: r2(rand(rng, 26, 32))
@@ -436,8 +430,8 @@
     const yards = makeYardages(rng, pars);
     const usedNames = new Set();
     const holes = [];
-    for (let i = 0; i < 9; i++) {
-      const shape = i === 2 ? 'island' : pickShape(rng, pars[i]);
+    for (let i = 0; i < COURSE_SETTINGS.HOLE_COUNT; i++) {
+      const shape = i === COURSE_SETTINGS.ISLAND_HOLE_INDEX ? 'island' : pickShape(rng, pars[i]);
       holes.push(buildHole(i, pars[i], yards[i], shape, rng, usedNames));
     }
     return { seed: s, holes };

@@ -1,0 +1,250 @@
+/* ═══════════════ Solstice Links — editable settings ═══════════════
+   All tunable values for the game live here so you can change speeds,
+   sizes, colors, paths, and difficulty in one place. Each setting lists
+   its unit (when it has one) and a sensible range to try. */
+(function () {
+  'use strict';
+
+  /* ───────────── Game info & paths ───────────── */
+  const GAME_INFO = {
+    // Title shown in error messages and labels
+    TITLE: 'Solstice Links',
+    // Browser localStorage key for the player's best round score
+    BEST_SCORE_STORAGE_KEY: 'solstice-links-best-v1',
+    // Folder containing static PNG textures relative to index.html
+    TEXTURE_FOLDER_PATH: 'assets/textures/',
+    // Static texture filenames inside TEXTURE_FOLDER_PATH
+    TEXTURE_FILES: {
+      softDot: 'soft-dot.png',
+      flag: 'flag-solstice.png',
+      signPanel: 'sign-panel.png',
+      turfNormal: 'turf-normal.png'
+    },
+    // Import settings for each static texture
+    TEXTURE_OPTIONS: {
+      softDot: { srgb: true, anisotropy: 1 },
+      flag: { srgb: true, anisotropy: 4 },
+      signPanel: { srgb: true, anisotropy: 8 },
+      turfNormal: { srgb: false, anisotropy: 4, repeat: [32, 64] }
+    }
+  };
+
+  /* ───────────── Course layout & world bounds ───────────── */
+  const COURSE_SETTINGS = {
+    // Total yardage summed across all 9 generated holes (yards, range: 2800–4000)
+    TOTAL_YARDS: 3381,
+    // Number of holes per round (fixed to 9 for the scorecard)
+    HOLE_COUNT: 9,
+    // 0-based index of the signature island par 3 hole (range: 0–8)
+    ISLAND_HOLE_INDEX: 2,
+    // Height of the ocean surface relative to terrain origin (yards, range: -3.0–0.0)
+    SEA_LEVEL_YARDS: -1.4,
+    // Lateral terrain bounds in yards (left/right from centerline)
+    WORLD_MIN_X_YARDS: -106,
+    WORLD_MAX_X_YARDS: 106,
+    // Distance behind the tee included in the terrain mesh (yards)
+    WORLD_MIN_T_YARDS: -50,
+    // Extra terrain past the pin at the back of each hole (yards, range: 50–100)
+    TERRAIN_BACK_PADDING_YARDS: 72,
+    // Sun light direction vector (normalized later when building the scene)
+    SUN_DIRECTION: { x: -0.55, y: 0.28, z: -0.78 },
+    // Horizon and distance fog color (hex)
+    FOG_COLOR_HEX: 0xefd8bc,
+    // Generated wind speed range (mph, range: 0–20)
+    MIN_WIND_SPEED_MPH: 3,
+    MAX_WIND_SPEED_MPH: 8,
+    // Random per-round variation applied to each hole's base wind
+    WIND_SPEED_JITTER_MPH: 1.7,
+    WIND_DIRECTION_JITTER_DEGREES: 24,
+    // Distance from centerline before a ball counts as out of bounds (yards)
+    OUT_OF_BOUNDS_X_YARDS: 102,
+    OUT_OF_BOUNDS_BEHIND_TEE_YARDS: -44,
+    OUT_OF_BOUNDS_PAST_GREEN_YARDS: 70,
+    // Slightly tighter bounds used by the shot preview arc (yards)
+    PREVIEW_BOUNDS_X_YARDS: 98,
+    PREVIEW_BOUNDS_BEHIND_TEE_YARDS: -38,
+    PREVIEW_BOUNDS_PAST_GREEN_YARDS: 66
+  };
+
+  /* ───────────── Golf clubs ───────────── */
+  // speed: launch speed in yards/s, loft: launch angle in degrees,
+  // carry/total: approximate reference yardages shown in the HUD.
+  const CLUBS = [
+    { id: 'driver', name: 'Driver',     short: 'DR', speed: 88,   loft: 12, carry: 230, total: 262, lie: 'Tee or fairway' },
+    { id: 'wood',   name: '5-Wood',     short: '5W', speed: 70,   loft: 16, carry: 196, total: 223, lie: 'Fairway or rough' },
+    { id: 'iron',   name: '7-Iron',     short: '7I', speed: 50,   loft: 24, carry: 148, total: 167, lie: 'Approach clubs' },
+    { id: 'wedge',  name: 'Sand Wedge', short: 'SW', speed: 36.5, loft: 34, carry: 103, total: 115, lie: 'Greens & bunkers' },
+    { id: 'putter', name: 'Putter',     short: 'PT', speed: 12.5, loft: 0,  carry: 0,   total: 43,  lie: 'On the green' }
+  ];
+
+  /* ───────────── Ball & shot physics ───────────── */
+  const PHYSICS_SETTINGS = {
+    // Visual and collision radius of the golf ball (yards, range: 0.1–0.3)
+    BALL_RADIUS_YARDS: 0.16,
+    // Downward acceleration (yards/s², range: 8–14)
+    GRAVITY_YARDS_PER_SEC_SQ: 10.73,
+    // Air drag multiplier proportional to speed (range: 0.0005–0.004)
+    AIR_DRAG_FACTOR: 0.0015,
+    // How strongly wind pushes the ball in flight (range: 0.04–0.2)
+    WIND_ACCELERATION_FACTOR: 0.105,
+    // Fixed physics step size for stable trajectories (seconds, range: 1/240–1/60)
+    PHYSICS_STEP_SECONDS: 1 / 120,
+    // Max physics steps run per frame to avoid spiral-of-death on slow frames
+    MAX_PHYSICS_STEPS_PER_FRAME: 14,
+    // Power meter fill speed (percent per second, range: 60–200)
+    POWER_FILL_RATE_PCT_PER_SEC: 128,
+    // Minimum power percentage to count as a Pure strike (percent, range: 80–97)
+    PURE_WINDOW_MIN_PERCENT: 91,
+    // Minimum power percentage required to launch a shot (under this cancels)
+    MIN_SHOT_POWER_PERCENT: 5,
+    // Maximum left/right aim angle away from the pin line (radians, range: 0.3–1.2)
+    MAX_AIM_OFFSET_RADIANS: 0.62,
+    // Keyboard aim turn speed while aiming and charging (radians/second)
+    AIM_KEY_TURN_RATE_RAD_PER_SEC: 0.62,
+    AIM_KEY_TURN_RATE_CHARGING_RAD_PER_SEC: 0.4,
+    // Mouse horizontal sensitivity while aiming (radians per pixel)
+    AIM_POINTER_SENSITIVITY_RAD_PER_PX: 0.0021,
+    // Max vertical speed after landing before the ball switches to rolling
+    ROLL_TRANSITION_SPEED_YARDS_PER_SEC: 0.85,
+    // Ground speed below which the ball is treated as stopped
+    STOP_SPEED_YARDS_PER_SEC: 0.15,
+    // Safety cutoff so a runaway rolling shot always finishes (seconds)
+    MAX_SHOT_DURATION_SECONDS: 15.5,
+    // Cooldown after hitting a tree before another tree hit can trigger (seconds)
+    TREE_HIT_COOLDOWN_SECONDS: 0.5,
+    // Cup capture radii (yards) and maximum capture speeds (yards/s)
+    CUP_CAPTURE_RADIUS_YARDS: 0.36,
+    CUP_CAPTURE_MAX_SPEED: 6.4,
+    CUP_DEAD_CENTER_RADIUS_YARDS: 0.20,
+    CUP_DEAD_CENTER_MAX_SPEED: 10.5,
+    // Surface response: roll friction, bounce restitution, tangential retention, launch multiplier
+    SURFACES: {
+      tee:     { roll: 0.42, rest: 0.24, tan: 0.54, label: 'Tee',     fw: 1.0 },
+      fairway: { roll: 0.42, rest: 0.24, tan: 0.54, label: 'Fairway', fw: 1.0 },
+      green:   { roll: 0.17, rest: 0.24, tan: 0.38, label: 'Green',   fw: 1.0 },
+      rough:   { roll: 0.78, rest: 0.15, tan: 0.38, label: 'Rough',   fw: 0.94 },
+      sand:    { roll: 1.10, rest: 0.02, tan: 0.14, label: 'Bunker',  fw: 0.80 },
+      water:   { roll: 1.0,  rest: 0.0,  tan: 0.0,  label: 'Water',   fw: 1.0 }
+    }
+  };
+
+  /* ───────────── Camera & controls ───────────── */
+  const CAMERA_SETTINGS = {
+    // Base perspective field of view (degrees, range: 40–70)
+    DEFAULT_FOV_DEGREES: 55,
+    PUTTER_FOV_DEGREES: 49,
+    AIM_FOV_DEGREES: 55.5,
+    FLIGHT_FOV_DEGREES: 58,
+    ROLLING_FOV_DEGREES: 51,
+    // Aim camera scroll zoom multiplier bounds (range: 0.4–2.5)
+    AIM_ZOOM_MIN: 0.55,
+    AIM_ZOOM_MAX: 1.85,
+    // Scroll sensitivity for zooming the aiming camera
+    AIM_ZOOM_RATE: 0.0016,
+    // In-flight orbit drag sensitivity (radians per pixel)
+    ORBIT_SENSITIVITY_X: 0.0062,
+    ORBIT_SENSITIVITY_Y: 0.0046,
+    // Vertical orbit pitch limits (radians)
+    ORBIT_PITCH_MIN_RADIANS: -0.32,
+    ORBIT_PITCH_MAX_RADIANS: 0.6,
+    // Keyboard orbit speed during ball flight (radians/second)
+    ORBIT_KEY_RATE_RAD_PER_SEC: 1.7,
+    // Directional shadow map size in pixels (power of 2, range: 1024–4096)
+    SHADOW_MAP_SIZE_PX: 2048,
+    // Max device pixel ratio for WebGL rendering (range: 1–3)
+    MAX_DEVICE_PIXEL_RATIO: 2
+  };
+
+  /* ───────────── Timing & visual effects ───────────── */
+  const TIMING_AND_FX_SETTINGS = {
+    // Hole flyover intro camera duration (seconds, range: 0.8–3.0)
+    HOLE_INTRO_DURATION_SECONDS: 1.65,
+    // How long the hole title banner stays visible (milliseconds)
+    HOLE_INTRO_BANNER_MS: 3000,
+    // Default toast message duration (milliseconds)
+    DEFAULT_TOAST_MS: 2200,
+    // Delay before returning to the last safe spot after a water/OB penalty (seconds)
+    PENALTY_HOLD_SECONDS: 1.15,
+    // Delay before opening the hole-complete modal after holing out (seconds)
+    HOLED_MODAL_DELAY_SECONDS: 2.35,
+    // Black fade timing when returning to the title screen (milliseconds)
+    TITLE_EXIT_SWAP_MS: 380,
+    TITLE_EXIT_FADE_LIFT_MS: 600,
+    // Max time to wait for webfonts before booting anyway (milliseconds)
+    FONT_LOAD_TIMEOUT_MS: 1300,
+    // Default landing fade-to-black transition durations (seconds)
+    TRANSITION_PRE_HOLD_SECONDS: 0.55,
+    TRANSITION_FADE_OUT_SECONDS: 0.42,
+    TRANSITION_FADE_IN_SECONDS: 0.5,
+    // Max dots kept in the ball flight trail
+    BALL_TRAIL_MAX_POINTS: 96,
+    // Seconds between trail point samples while the ball moves
+    BALL_TRAIL_SAMPLE_INTERVAL_SECONDS: 0.035,
+    // Max active particles for splashes, divots, and celebrations
+    PARTICLE_MAX_COUNT: 240,
+    // Number of floating wind motes around the golfer
+    WIND_MOTE_COUNT: 34
+  };
+
+  /* ───────────── Minimap & fullscreen map ───────────── */
+  const MAP_SETTINGS = {
+    // Logical minimap canvas dimensions (pixels)
+    WIDTH_PX: 360,
+    HEIGHT_PX: 440,
+    // Oversampling factor so the fullscreen map stays sharp when zoomed (range: 1–4)
+    RESOLUTION_SCALE: 3,
+    // Maximum zoom multiplier relative to fit-to-screen in the fullscreen map
+    FULLSCREEN_MAX_ZOOM_MULTIPLIER: 7
+  };
+
+  /* ───────────── Procedural audio ───────────── */
+  const AUDIO_SETTINGS = {
+    // Gain levels (0.0 = silent, 1.0 = full)
+    MASTER_VOLUME: 0.85,
+    SFX_VOLUME: 0.95,
+    AMBIENT_VOLUME: 0.8,
+    PAD_VOLUME: 0.62,
+    // Ambient surf and breeze filter/gain levels
+    SURF_GAIN: 0.075,
+    SURF_FILTER_HZ: 520,
+    WIND_GAIN: 0.02,
+    WIND_FILTER_HZ: 760,
+    PAD_FILTER_HZ: 980,
+    // Chord progression playback timing (seconds)
+    CHORD_DURATION_SECONDS: 5.0,
+    CHORD_INTERVAL_SECONDS: 4.9,
+    INITIAL_CHORD_DELAY_SECONDS: 0.6,
+    // Ambient bird chirp interval range (seconds)
+    FIRST_BIRD_DELAY_SECONDS: 4.5,
+    BIRD_INTERVAL_MIN_SECONDS: 5.5,
+    BIRD_INTERVAL_RANDOM_SECONDS: 7.0,
+    // Ambient pad chords (frequencies in Hz)
+    CHORDS_HZ: [
+      [130.81, 196.00, 246.94, 329.63, 392.00], // Cmaj9
+      [110.00, 164.81, 196.00, 246.94, 329.63], // Am9
+      [87.31, 130.81, 164.81, 220.00, 329.63],  // Fmaj7
+      [98.00, 146.83, 196.00, 246.94, 369.99]   // G6/9
+    ]
+  };
+
+  /* ───────────── Generated hole names ───────────── */
+  const HOLE_NAME_POOLS = {
+    island: ['The Island'],
+    par3: ['Postcard', 'Sea Thistle', 'Amber Hollow', 'Sandpiper', 'Rookery', 'Breakwater', 'Golden Hour', 'Gull Light', 'Salt Lick', 'Little Anvil', 'Fern Gully', 'Three Pebbles'],
+    dogleg: ['Osprey Reach', 'Cypress Bend', "Widow's Knee", 'Pelican Hook', "Smuggler's Elbow", "Heron's Crook", "Traitor's Turn", 'Lighthouse Run', 'Heather Brae', 'Cormorant Crook', 'Dune Shadow', 'Gullwing'],
+    sBend: ['Sundown Switch', 'The Horseshoe', "Marlin's Arc", 'Saltmarsh Turn', 'Driftwood', 'Kestrel Ridge', 'Double Back', 'Tidal Turn', 'Red Fox Bend', 'The Narrows', 'Twin Elbows', 'Moonrise'],
+    serpent: ['Serpent', 'Sidewinder', 'Tidewater Tangle', 'Windward Weave', 'Old Lantern Loop', 'Foghorn Twist', 'Bramble Snake', 'Three Sisters', 'Dune Weave', 'Copperhead', 'Mermaid Mile', 'Long Way Home']
+  };
+
+  window.GolfConfig = {
+    GAME_INFO,
+    COURSE_SETTINGS,
+    CLUBS,
+    PHYSICS_SETTINGS,
+    CAMERA_SETTINGS,
+    TIMING_AND_FX_SETTINGS,
+    MAP_SETTINGS,
+    AUDIO_SETTINGS,
+    HOLE_NAME_POOLS
+  };
+})();
