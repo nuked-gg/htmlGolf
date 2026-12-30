@@ -1,0 +1,14 @@
+Fonts bundled with Solstice Links
+=================================
+
+Instrument Serif (Regular, Italic)
+  Copyright 2022 The Instrument Serif Project Authors
+  https://github.com/Instrument/instrument-serif
+  Licensed under the SIL Open Font License, Version 1.1
+  https://openfontlicense.org
+
+Manrope (Variable)
+  Copyright 2018 The Manrope Project Authors
+  https://github.com/sharanda/manrope
+  Licensed under the SIL Open Font License, Version 1.1
+  https://openfontlicense.org

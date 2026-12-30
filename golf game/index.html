@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#0c2a23">
+  <meta name="description" content="a golf game — a golden-hour 3D links golf game with nine freshly generated holes every round.">
+  <title>a golf game</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b2821'/%3E%3Ccircle cx='16' cy='16' r='7' fill='%23f0bb68'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div id="app">
+    <canvas id="game-canvas" aria-label="3D golf course"></canvas>
+    <div class="vignette" aria-hidden="true"></div>
+
+    <!-- ══════════════ TITLE ══════════════ -->
+    <section id="title-screen" class="screen is-active" aria-label="Main menu">
+      <div class="title-shade" aria-hidden="true"></div>
+
+      <header class="title-top">
+        <button id="btn-guide" class="btn btn-ghost title-guide">Course guide</button>
+        <div class="title-top-right">
+          <span class="title-est">Pebble Coast · Est. 2026</span>
+          <button class="pill-btn" data-action="sound" aria-label="Toggle sound">
+            <span class="sound-icon" aria-hidden="true"></span><span class="sound-label">Sound on</span>
+          </button>
+        </div>
+      </header>
+
+      <div class="title-copy">
+        <div class="title-sun" aria-hidden="true">
+          <svg viewBox="0 0 32 32" fill="none"><circle cx="16" cy="16" r="6.2" fill="currentColor"/><g stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M16 2.5v4M16 25.5v4M2.5 16h4M25.5 16h4M6.5 6.5l2.8 2.8M22.7 22.7l2.8 2.8M25.5 6.5l-2.8 2.8M9.3 22.7l-2.8 2.8"/></g></svg>
+        </div>
+        <h1>a <em>golf</em> game</h1>
+        <div class="title-actions">
+          <button id="btn-start" class="btn btn-primary">
+            <span>Begin round</span>
+            <span class="btn-orb" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M4 12h15M13 6l6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+          </button>
+        </div>
+        <div class="title-meta">
+          <div class="meta-item"><strong>9</strong><span>Freshly drawn holes</span></div>
+          <div class="meta-rule"></div>
+          <div class="meta-item"><strong>Par 36</strong><span id="title-yardage">3,381 yards</span></div>
+          <div class="meta-rule"></div>
+          <div class="meta-item"><strong id="title-best">—</strong><span>Your best round</span></div>
+        </div>
+      </div>
+
+      <footer class="title-foot">
+        <div class="title-hole-note">
+          <span class="note-num">03</span>
+          <div><span class="note-kicker">Signature hole</span><strong id="title-hole-note">The Island <i>· Par 3</i></strong></div>
+        </div>
+        <div class="title-scroll-hint">
+          <span class="hint-dot"></span> Live from the 3rd green
+        </div>
+      </footer>
+    </section>
+
+    <!-- ══════════════ HUD ══════════════ -->
+    <section id="hud" class="hud is-hidden" aria-label="Game HUD">
+      <div class="hud-top">
+        <div class="hole-card glass">
+          <div class="hole-num"><small>Hole</small><span id="hud-hole-num">01</span></div>
+          <div class="hole-title">
+            <h2 id="hud-hole-name">First Light</h2>
+            <p><span id="hud-par">Par 4</span><span class="dot">·</span><span id="hud-yards">372 yds</span></p>
+          </div>
+        </div>
+
+        <div class="wind-pill glass" title="Wind direction is relative to your aim">
+          <div class="wind-dial"><span id="wind-arrow" class="wind-arrow"><svg viewBox="0 0 24 24" fill="none"><path d="M12 3v16M12 3L6.5 9.5M12 3l5.5 6.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span></div>
+          <div class="wind-read"><small>Wind</small><strong id="wind-speed">6 mph</strong><span id="wind-desc">Helping</span></div>
+        </div>
+
+        <div class="hud-top-right">
+          <div class="score-pill glass">
+            <div><small>Round</small><strong id="hud-score">E</strong></div>
+            <span class="score-sub" id="hud-thru">Tee 1</span>
+          </div>
+          <button class="icon-btn glass" data-action="sound" aria-label="Toggle sound"><span class="sound-icon" aria-hidden="true"></span></button>
+          <button class="icon-btn glass" id="btn-menu" aria-label="Open menu"><svg viewBox="0 0 24 24" fill="none"><path d="M5 8.5h14M5 15.5h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+        </div>
+      </div>
+
+      <div id="hole-intro" class="hole-intro" aria-hidden="true">
+        <span class="hi-kicker" id="hi-kicker">Hole 01 · Par 4</span>
+        <h2 id="hi-name">First Light</h2>
+        <p id="hi-sub">372 yards · a gentle handshake</p>
+      </div>
+
+      <div id="toast" class="toast" role="status" aria-live="polite">
+        <span class="toast-dot"></span><span id="toast-text"></span>
+      </div>
+
+      <div class="hud-bottom">
+        <div class="club-panel glass">
+          <button class="club-step" id="club-prev" aria-label="Previous club">
+            <svg viewBox="0 0 24 24" fill="none"><path d="M14.5 6l-6 6 6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <div class="club-read">
+            <span class="mini-label">Club <span class="key-hint"><kbd>Q</kbd><kbd>E</kbd></span></span>
+            <strong id="club-name">Driver</strong>
+            <span id="club-meta">230 yd carry · 262 total</span>
+          </div>
+          <button class="club-step" id="club-next" aria-label="Next club">
+            <svg viewBox="0 0 24 24" fill="none"><path d="M9.5 6l6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+        </div>
+
+        <div class="shot-panel">
+          <div id="shot-hint" class="shot-hint glass">
+            <span class="hint-mouse" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><rect x="6.5" y="3" width="11" height="18" rx="5.5" stroke="currentColor" stroke-width="1.7"/><path d="M12 7v4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></span>
+            <span id="shot-hint-text">Hold click or <kbd>Space</kbd> to charge · release to swing</span>
+          </div>
+          <div class="power-wrap glass" id="power-wrap">
+            <div class="power-head">
+              <span class="mini-label" id="power-label">Power</span>
+              <span class="power-value" id="power-pct">0%</span>
+            </div>
+            <div class="power-track" id="power-track">
+              <div class="power-sweet"></div>
+              <div class="power-fill" id="power-fill"></div>
+              <div class="power-knob" id="power-knob"></div>
+            </div>
+            <div class="power-ticks"><span>0</span><span>25</span><span>50</span><span>75</span><span class="tick-sweet">Pure</span></div>
+          </div>
+        </div>
+
+        <div class="map-panel glass">
+          <div class="map-head"><span class="mini-label">Hole map</span><span id="map-distance">372 yd</span></div>
+          <div class="map-canvas-wrap" id="map-expand-btn" tabindex="0" role="button" aria-label="Open fullscreen hole map" title="Click to expand the map">
+            <canvas id="minimap" width="360" height="440"></canvas>
+            <span class="map-expand" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+          </div>
+          <div class="map-foot"><span><b id="hud-strokes">0</b> strokes</span><span id="hud-lie">Tee</span></div>
+        </div>
+      </div>
+
+      <div id="touch-controls" aria-label="Touch controls">
+        <div class="touch-aim">
+          <button id="touch-left" aria-label="Aim left">◀</button>
+          <button id="touch-right" aria-label="Aim right">▶</button>
+        </div>
+        <button id="touch-swing">Hold to swing</button>
+      </div>
+    </section>
+
+    <!-- ══════════════ FULLSCREEN MAP ══════════════ -->
+    <div id="map-overlay" class="map-overlay is-hidden" role="dialog" aria-modal="true" aria-label="Fullscreen hole map">
+      <div class="mo-stage" id="mo-stage"><canvas id="mo-canvas"></canvas></div>
+      <div class="mo-top" id="mo-top">
+        <div class="mo-head glass">
+          <span class="mo-num" id="mo-num">03</span>
+          <div>
+            <span class="mini-label">Hole map</span>
+            <h2 id="mo-name">The Island</h2>
+            <p id="mo-sub">Par 3 · 157 yds</p>
+          </div>
+        </div>
+        <div class="mo-actions">
+          <div class="mo-zoom glass" role="group" aria-label="Map zoom controls">
+            <button id="mo-zoom-out" aria-label="Zoom out" title="Zoom out (−)">−</button>
+            <span id="mo-zoom-level" aria-live="polite">1.0×</span>
+            <button id="mo-zoom-in" aria-label="Zoom in" title="Zoom in (+)">+</button>
+            <button id="mo-zoom-reset" aria-label="Fit map to screen" title="Reset view (R)">Fit</button>
+          </div>
+          <button id="mo-close" class="mo-close glass" aria-label="Close map" title="Close (Esc)">
+            <svg viewBox="0 0 24 24" fill="none"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="mo-foot" id="mo-foot">
+        <div class="mo-legend glass">
+          <span><i class="lg lg-ball"></i>Ball</span>
+          <span><i class="lg lg-pin"></i>Pin</span>
+          <span><i class="lg lg-route"></i>Played</span>
+          <span><i class="lg lg-aim"></i>Aim</span>
+          <span class="mo-wind"><span class="mo-wind-arrow" id="mo-wind-arrow"><svg viewBox="0 0 24 24" fill="none"><path d="M12 3v16M12 3L6.5 9.5M12 3l5.5 6.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><b id="mo-wind-text">Wind 6 mph</b></span>
+        </div>
+        <div class="mo-hint glass" id="mo-hint">Drag to pan · Scroll to zoom · <kbd>Esc</kbd> to close</div>
+      </div>
+    </div>
+
+    <!-- ══════════════ MODAL ══════════════ -->
+    <div id="modal-root" class="modal is-hidden" role="dialog" aria-modal="true">
+      <div class="modal-backdrop" data-action="modal-backdrop"></div>
+      <div class="modal-card" id="modal-card"></div>
+    </div>
+
+    <div id="fade" class="fade" aria-hidden="true"></div>
+    <div id="boot-error" class="boot-error is-hidden"></div>
+  </div>
+
+  <script src="vendor/three.min.js"></script>
+  <script src="js/textures.js"></script>
+  <script src="js/course-data.js"></script>
+  <script src="js/course-gen.js"></script>
+  <script src="js/course.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/game.js"></script>
+</body>
+</html>
