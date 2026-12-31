@@ -163,6 +163,7 @@
     buildBall();
     buildAim();
     buildParticles();
+    buildConfetti();
     buildWindMotes();
   }
 
@@ -174,11 +175,20 @@
     const blobGeo = new T.CircleGeometry(0.26, 20); blobGeo.rotateX(-Math.PI / 2);
     const blobMat = new T.MeshBasicMaterial({ color: 0x1b2a1f, transparent: true, opacity: 0.28, depthWrite: false });
     const blob = new T.Mesh(blobGeo, blobMat); blob.visible = false; G.scene.add(blob);
-    // Solid white line trail behind the ball in flight
+    // Solid white ribbon trail behind the ball in flight (real width in yards, not a 1px line)
+    const trailMax = TIMING_AND_FX_SETTINGS.BALL_TRAIL_MAX_POINTS;
     const trailGeo = new T.BufferGeometry();
-    trailGeo.setAttribute('position', new T.BufferAttribute(new Float32Array(TIMING_AND_FX_SETTINGS.BALL_TRAIL_MAX_POINTS * 3), 3));
-    const trailMat = new T.LineBasicMaterial({ color: 0xffffff, transparent: false, opacity: 1.0 });
-    const trail = new T.Line(trailGeo, trailMat); trail.frustumCulled = false; trail.visible = false; G.scene.add(trail);
+    trailGeo.setAttribute('position', new T.BufferAttribute(new Float32Array(trailMax * 2 * 3), 3));
+    const trailIdx = new Uint16Array((trailMax - 1) * 6);
+    for (let i = 0; i < trailMax - 1; i++) {
+      const a = i * 2;
+      trailIdx[i * 6] = a; trailIdx[i * 6 + 1] = a + 1; trailIdx[i * 6 + 2] = a + 2;
+      trailIdx[i * 6 + 3] = a + 1; trailIdx[i * 6 + 4] = a + 3; trailIdx[i * 6 + 5] = a + 2;
+    }
+    trailGeo.setIndex(new T.BufferAttribute(trailIdx, 1));
+    trailGeo.setDrawRange(0, 0);
+    const trailMat = new T.MeshBasicMaterial({ color: 0xffffff, side: T.DoubleSide, toneMapped: false });
+    const trail = new T.Mesh(trailGeo, trailMat); trail.frustumCulled = false; trail.visible = false; trail.renderOrder = 3; G.scene.add(trail);
     G.ball = { pos: new T.Vector3(), vel: new T.Vector3(), airborne: false, moving: false, radius: BALL_R, mesh, blob, trail, trailGeo, trailMat, trailPts: [], trailTimer: 0, trailDirty: false, lastSafe: { x: 0, t: 0 } };
   }
 
@@ -210,6 +220,78 @@
     const mat = new T.PointsMaterial({ map: G.dotTex, size: 0.46, vertexColors: true, transparent: true, opacity: 0.95, depthWrite: false, blending: T.AdditiveBlending, sizeAttenuation: true, alphaTest: 0.01 });
     const pts = new T.Points(geo, mat); pts.frustumCulled = false; G.scene.add(pts);
     G.particles = { pts, geo, mat, pos, col, list: [], max: MAX, cursor: 0 };
+  }
+  function buildConfetti() {
+    const MAX = TIMING_AND_FX_SETTINGS.CONFETTI_COUNT;
+    const geo = new T.PlaneGeometry(1, 1);
+    const mat = new T.MeshBasicMaterial({ color: 0xffffff, side: T.DoubleSide, transparent: true, opacity: 0.95, depthWrite: false, toneMapped: false });
+    const mesh = new T.InstancedMesh(geo, mat, MAX);
+    mesh.frustumCulled = false; mesh.visible = false; mesh.renderOrder = 6;
+    const zero = new T.Matrix4().makeScale(0, 0, 0);
+    const white = new T.Color(0xffffff);
+    for (let i = 0; i < MAX; i++) { mesh.setMatrixAt(i, zero); mesh.setColorAt(i, white); }
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    G.scene.add(mesh);
+    G.confetti = { mesh, geo, mat, list: [], max: MAX };
+  }
+  function spawnConfetti(pos) {
+    const C = G.confetti; if (!C) return;
+    const S = TIMING_AND_FX_SETTINGS, colors = S.CONFETTI_COLORS_HEX;
+    const count = Math.min(S.CONFETTI_COUNT, C.max);
+    const dummy = new T.Object3D(), col = new T.Color();
+    C.list = [];
+    for (let i = 0; i < count; i++) {
+      const angle = Math.random() * TAU, speed = 1.4 + Math.random() * 3.3;
+      const size = S.CONFETTI_SIZE_YARDS * (0.75 + Math.random() * 0.55);
+      col.setHex(colors[Math.floor(Math.random() * colors.length)]);
+      C.mesh.setColorAt(i, col);
+      const piece = {
+        x: pos.x + (Math.random() - 0.5) * 0.3, y: pos.y + Math.random() * 0.35, z: pos.z + (Math.random() - 0.5) * 0.3,
+        vx: Math.cos(angle) * speed, vz: Math.sin(angle) * speed, vy: 2.4 + Math.random() * 4.2,
+        rx: Math.random() * TAU, ry: Math.random() * TAU, rz: Math.random() * TAU,
+        sx: (Math.random() - 0.5) * 10, sy: (Math.random() - 0.5) * 10, sz: (Math.random() - 0.5) * 8,
+        size, aspect: 0.62 + Math.random() * 0.5,
+        life: S.CONFETTI_LIFE_SECONDS * (0.72 + Math.random() * 0.38),
+        sway: Math.random() * TAU, spin: 0.7 + Math.random() * 1.3
+      };
+      C.list.push(piece);
+      dummy.position.set(piece.x, piece.y, piece.z); dummy.rotation.set(piece.rx, piece.ry, piece.rz);
+      dummy.scale.set(size * piece.aspect, size, 1); dummy.updateMatrix(); C.mesh.setMatrixAt(i, dummy.matrix);
+    }
+    C.mesh.count = count;
+    C.mesh.instanceMatrix.needsUpdate = true;
+    if (C.mesh.instanceColor) C.mesh.instanceColor.needsUpdate = true;
+    C.mesh.visible = count > 0;
+  }
+  function updateConfetti(dt) {
+    const C = G.confetti; if (!C || !C.list.length) { if (C) C.mesh.visible = false; return; }
+    const dummy = new T.Object3D(), drag = Math.exp(-1.8 * dt);
+    const alive = [];
+    for (let i = 0; i < C.list.length; i++) {
+      const p = C.list[i]; p.life -= dt;
+      if (p.life <= 0) continue;
+      // Light paper pieces: quick air drag, slow flutter, gentle gravity.
+      p.vx *= drag; p.vz *= drag;
+      p.vy = p.vy * Math.exp(-0.55 * dt) - 4.6 * dt;
+      p.sway += dt * p.spin * 3.2;
+      p.x += (p.vx + Math.cos(p.sway) * 0.5) * dt;
+      p.z += (p.vz + Math.sin(p.sway * 0.85) * 0.45) * dt;
+      p.y += p.vy * dt;
+      p.rx += p.sx * dt; p.ry += p.sy * dt; p.rz += p.sz * dt;
+      alive.push(p);
+    }
+    C.list = alive;
+    if (!alive.length) { C.mesh.visible = false; return; }
+    for (let i = 0; i < alive.length; i++) {
+      const p = alive[i], fade = Math.min(1, p.life / 0.5);
+      dummy.position.set(p.x, p.y, p.z); dummy.rotation.set(p.rx, p.ry, p.rz);
+      dummy.scale.set(p.size * p.aspect * fade, p.size * fade, 1); dummy.updateMatrix();
+      C.mesh.setMatrixAt(i, dummy.matrix);
+    }
+    C.mesh.count = alive.length;
+    C.mesh.instanceMatrix.needsUpdate = true;
+    C.mesh.visible = true;
   }
   function spawnParticles(pos, count, opts) {
     const P = G.particles; opts = opts || {};
@@ -1501,7 +1583,7 @@
     clearAimVisuals(); dom.powerWrap.classList.remove('is-charging', 'is-pure'); updatePowerUI(0);
     setHint('In the hole!', true, false);
     A.cup(); setTimeout(() => { if (G.audio) A.applause(); }, 380);
-    spawnParticles(new T.Vector3(h.pinX, h.pinY + 0.45, -h.pinT), 34, { colors: [0xffe5a6, 0xfff6dc, 0xf0bb68, 0xf0805d], speed: 4.8, up: 7.2, life: 1.5, grav: 5 });
+    spawnConfetti(new T.Vector3(h.pinX, h.pinY + 0.5, -h.pinT));
     const d = G.holeStrokes - h.par, sn = scoreName(G.holeStrokes, h.par);
     showToast(sn + '! ' + G.holeStrokes + ' on the ' + ordinal(h.def.id), d < 0 ? 'good' : (d > 0 ? 'bad' : 'good'), 2700);
     G.cam.flyDir.copy(aimDir());
@@ -1528,20 +1610,42 @@
   }
 
   /* ───────────── Ball visuals & per-frame updates ───────────── */
+  const trailTangent = new T.Vector3(), trailView = new T.Vector3(), trailSide = new T.Vector3();
+  function updateTrailRibbon() {
+    const b = G.ball, pts = b.trailPts, n = pts.length;
+    if (n < 2) { b.trail.visible = false; return; }
+    const halfWidth = TIMING_AND_FX_SETTINGS.BALL_TRAIL_WIDTH_YARDS * 0.5;
+    const pos = b.trailGeo.attributes.position.array, cam = G.camera.position;
+    for (let i = 0; i < n; i++) {
+      const prev = pts[Math.max(0, i - 1)], next = pts[Math.min(n - 1, i + 1)], p = pts[i];
+      trailTangent.set(next.x - prev.x, next.y - prev.y, next.z - prev.z);
+      if (trailTangent.lengthSq() < 1e-8) trailTangent.set(0, 0, 1);
+      trailView.set(cam.x - p.x, cam.y - p.y, cam.z - p.z);
+      // Billboards the ribbon toward the camera so its width reads clearly from any view angle.
+      trailSide.crossVectors(trailTangent, trailView);
+      if (trailSide.lengthSq() < 1e-6) trailSide.crossVectors(trailTangent, T.Object3D.DEFAULT_UP);
+      if (trailSide.lengthSq() < 1e-6) trailSide.set(1, 0, 0);
+      trailSide.normalize().multiplyScalar(halfWidth);
+      const o = i * 6;
+      pos[o] = p.x + trailSide.x; pos[o + 1] = p.y + trailSide.y; pos[o + 2] = p.z + trailSide.z;
+      pos[o + 3] = p.x - trailSide.x; pos[o + 4] = p.y - trailSide.y; pos[o + 5] = p.z - trailSide.z;
+    }
+    b.trailGeo.attributes.position.needsUpdate = true;
+    b.trailGeo.setDrawRange(0, (n - 1) * 6);
+    b.trail.visible = true;
+  }
   function updateFlightTrail(dt) {
     const b = G.ball; if (!b.moving) return;
     const sp = Math.hypot(b.vel.x, b.vel.y, b.vel.z);
-    if (sp < 2.5) return;
-    b.trailTimer -= dt;
-    if (b.trailTimer <= 0) {
-      b.trailTimer = TIMING_AND_FX_SETTINGS.BALL_TRAIL_SAMPLE_INTERVAL_SECONDS;
-      b.trailPts.push({ x: b.pos.x, y: b.pos.y, z: b.pos.z });
-      if (b.trailPts.length > TIMING_AND_FX_SETTINGS.BALL_TRAIL_MAX_POINTS) b.trailPts.shift();
-      const arr = b.trailGeo.attributes.position.array;
-      for (let i = 0; i < b.trailPts.length; i++) { const p = b.trailPts[i]; arr[i * 3] = p.x; arr[i * 3 + 1] = p.y; arr[i * 3 + 2] = p.z; }
-      b.trailGeo.setDrawRange(0, b.trailPts.length); b.trailGeo.attributes.position.needsUpdate = true;
-      b.trail.visible = b.trailPts.length > 1;
+    if (sp >= 2.5) {
+      b.trailTimer -= dt;
+      if (b.trailTimer <= 0) {
+        b.trailTimer = TIMING_AND_FX_SETTINGS.BALL_TRAIL_SAMPLE_INTERVAL_SECONDS;
+        b.trailPts.push({ x: b.pos.x, y: b.pos.y, z: b.pos.z });
+        if (b.trailPts.length > TIMING_AND_FX_SETTINGS.BALL_TRAIL_MAX_POINTS) b.trailPts.shift();
+      }
     }
+    if (b.trailPts.length > 1) updateTrailRibbon();
   }
   function syncBallVisuals() {
     const h = G.hole, b = G.ball; if (!h || G.state === 'title') return;
@@ -1962,7 +2066,7 @@
       if (G.hole.update) G.hole.update(G.time, dt);
       if (G.sky) G.sky.material.uniforms.uTime.value = G.time;
       applyNight(dt);
-      updateParticles(dt); updateWindMotes(dt);
+      updateParticles(dt); updateConfetti(dt); updateWindMotes(dt);
       if (A) A.update();
     }
     if (G.levelFade) {

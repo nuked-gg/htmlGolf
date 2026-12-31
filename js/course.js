@@ -728,6 +728,7 @@
     const birchGeo = mergeGeometries(birchParts); birchParts.forEach(g => g.dispose());
 
     const treeDummy = new T.Object3D(), treeColor = new T.Color();
+    const treeSwayGroups = [];
     function addTreeInstances(list, canopyGeo, palette, canopyName, customTrunkGeo, customBarkTex) {
       if (!list.length) return null;
       const canopyMat = new T.MeshStandardMaterial({
@@ -741,6 +742,7 @@
       const canopy = new T.InstancedMesh(canopyGeo, canopyMat, list.length);
       const trunks = new T.InstancedMesh(customTrunkGeo || trunkGeo, trunkMat, list.length);
       canopy.name = canopyName || 'canopy';
+      const entries = [];
       list.forEach((tr, i) => {
         treeDummy.position.set(tr.x, tr.y, -tr.t);
         treeDummy.rotation.set(0, tr.rot, 0);
@@ -751,13 +753,16 @@
         treeColor.setHex(palette[Math.floor(rngS() * palette.length)]);
         treeColor.offsetHSL((tr.tint - 0.5) * 0.03, 0, (tr.tint - 0.5) * 0.07);
         canopy.setColorAt(i, treeColor);
+        entries.push({ tr, sy });
       });
       canopy.instanceMatrix.needsUpdate = true; trunks.instanceMatrix.needsUpdate = true;
       if (canopy.instanceColor) canopy.instanceColor.needsUpdate = true;
       canopy.castShadow = true; trunks.castShadow = true; trunks.receiveShadow = true;
       group.add(trunks, canopy);
       hole.disposables.push(canopyMat, trunkMat);
-      return { canopy, trunks };
+      const swayGroup = { canopy, trunks, entries };
+      treeSwayGroups.push(swayGroup);
+      return swayGroup;
     }
     addTreeInstances(treeList.filter(t => t.type === 'pine'), pineGeo, [0x35613f, 0x3f6f45, 0x2b5637, 0x4c7a46, 0x56804a], 'pine');
     addTreeInstances(treeList.filter(t => t.type === 'cypress'), cypGeo, [0x234a32, 0x2d5839, 0x1e4430, 0x356141], 'cypress');
@@ -769,6 +774,7 @@
     if (!treeList.some(t => t.type === 'birch')) birchGeo.dispose();
     trunkGeo.dispose(); birchTrunkGeo.dispose();
     hole.trees = treeList.map(tr => ({ x: tr.x, t: tr.t, y: tr.y, scale: tr.scale, type: tr.type }));
+    hole.treeSway = treeSwayGroups;
 
     /* ───────── Flat 2D dune grass cards (real PNG tuft texture) ───────── */
     const gc = def.grass;
@@ -1031,24 +1037,29 @@
     cupRing.renderOrder = 3;
     pinGroup.add(cupRing);
 
-    const poleMat = new T.MeshStandardMaterial({ color: 0xf5f0e2, roughness: 0.45, metalness: 0.2 });
+    // Solid white pole and solid black finial stay pure flat colors in day and night light.
+    const poleMat = new T.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
     const poleHeight = 2.85 + cupDepth;
     const pole = new T.Mesh(new T.CylinderGeometry(0.055, 0.07, poleHeight, 8), poleMat);
     pole.position.y = (0.02 - cupDepth) + poleHeight * 0.5;
     pole.castShadow = true;
     pole.renderOrder = 4;
     pinGroup.add(pole);
-    const finial = new T.Mesh(new T.SphereGeometry(0.11, 10, 8), new T.MeshStandardMaterial({ color: 0xf0bb68, roughness: 0.3, metalness: 0.5 })); finial.position.y = 2.93; pinGroup.add(finial);
+    const finial = new T.Mesh(new T.SphereGeometry(0.11, 10, 8), new T.MeshBasicMaterial({ color: 0x000000, toneMapped: false })); finial.position.y = 2.93; pinGroup.add(finial);
     const flagTex = window.GolfTextures.get('flag');
     const flagGeo = new T.PlaneGeometry(1.18, 0.62, 12, 4); flagGeo.translate(0.59, 0, 0);
-    const flagMat = new T.MeshStandardMaterial({ map: flagTex, side: T.DoubleSide, roughness: 0.82 });
+    // The flag PNG is a white cloth texture; tinting it with a per-hole color randomizes each flag.
+    const flagColors = ENVIRONMENT_DETAIL_SETTINGS.FLAG_COLORS_HEX;
+    const flagColorHex = flagColors[Math.floor(Math.random() * flagColors.length) % flagColors.length];
+    const flagMat = new T.MeshStandardMaterial({ map: flagTex, color: flagColorHex, side: T.DoubleSide, roughness: 0.82 });
     const flagPivot = new T.Group(); flagPivot.position.y = 2.56; pinGroup.add(flagPivot);
     const flag = new T.Mesh(flagGeo, flagMat); flag.castShadow = true; flagPivot.add(flag);
     const flagDir = Math.atan2(-hole.wind.z, hole.wind.x) || 0;
     flagPivot.rotation.y = wind.speed < 0.6 ? 0.45 : flagDir;
     const flagBase = flagGeo.attributes.position.array.slice();
     group.add(pinGroup);
-    hole.flag = { pivot: flagPivot, mesh: flag, geo: flagGeo, base: flagBase };
+    const flagCss = '#' + flagColorHex.toString(16).padStart(6, '0');
+    hole.flag = { pivot: flagPivot, mesh: flag, geo: flagGeo, base: flagBase, color: flagColorHex, css: flagCss };
     // flagTex and the terrain normal map are shared asset textures — never disposed per hole
     hole.disposables.push(
       cupMaskGeo, cupMaskMat, cupWallGeo, cupWallMat, cupLinerGeo, cupLinerMat,
@@ -1311,6 +1322,28 @@
       if (hole.lighthouse) {
         hole.lighthouse.beam.rotation.y += dt * 0.42;
         if (hole.lighthouse.glow) hole.lighthouse.glow.material.opacity = hole.night * 0.9;
+      }
+      // Trees lean and bob very gently with the wind.
+      if (hole.treeSway && hole.treeSway.length) {
+        const windSpeed = hole.wind.speed || 0;
+        const wLen = Math.hypot(hole.wind.x, hole.wind.z);
+        const wdx = wLen > 0.01 ? hole.wind.x / wLen : 1, wdz = wLen > 0.01 ? hole.wind.z / wLen : 0;
+        const swayBase = ENVIRONMENT_DETAIL_SETTINGS.TREE_SWAY_RADIANS * clamp(windSpeed / 8, 0.25, 1.35);
+        const swayRate = ENVIRONMENT_DETAIL_SETTINGS.TREE_SWAY_SPEED;
+        for (let gi = 0; gi < hole.treeSway.length; gi++) {
+          const tg = hole.treeSway[gi];
+          for (let i = 0; i < tg.entries.length; i++) {
+            const e = tg.entries[i], tr = e.tr;
+            const gust = 0.62 + 0.28 * Math.sin(time * swayRate + tr.tint * 6.2) + 0.10 * Math.sin(time * swayRate * 2.3 + tr.tint * 13.0);
+            const ang = swayBase * gust;
+            treeDummy.position.set(tr.x, tr.y, -tr.t);
+            treeDummy.rotation.set(wdz * ang, tr.rot, -wdx * ang);
+            treeDummy.scale.set(tr.scale, e.sy, tr.scale);
+            treeDummy.updateMatrix();
+            tg.canopy.setMatrixAt(i, treeDummy.matrix); tg.trunks.setMatrixAt(i, treeDummy.matrix);
+          }
+          tg.canopy.instanceMatrix.needsUpdate = true; tg.trunks.instanceMatrix.needsUpdate = true;
+        }
       }
       // Day birds and insects fade out while the night fireflies fade in.
       const nightMix = clamp(hole.night || 0, 0, 1);

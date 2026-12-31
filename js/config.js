@@ -211,6 +211,16 @@
     BALL_TRAIL_MAX_POINTS: 96,
     // Seconds between trail point samples while the ball moves
     BALL_TRAIL_SAMPLE_INTERVAL_SECONDS: 0.035,
+    // Width of the solid trail ribbon behind the ball (yards, range: 0.06–0.4)
+    BALL_TRAIL_WIDTH_YARDS: 0.16,
+    // Bubble of light confetti pieces when the ball drops in the cup (range: 40–110)
+    CONFETTI_COUNT: 76,
+    // How long confetti pieces stay in the air (seconds, range: 1.5–4.5)
+    CONFETTI_LIFE_SECONDS: 2.9,
+    // Size of each confetti piece (yards, range: 0.08–0.24)
+    CONFETTI_SIZE_YARDS: 0.14,
+    // Soft pastel confetti colors (hex numbers)
+    CONFETTI_COLORS_HEX: [0xfff1b5, 0xffc9d6, 0xbfe6ff, 0xcff5c2, 0xe0c8ff, 0xffd8a8, 0xffffff],
     // Max active particles for splashes, divots, and celebrations
     PARTICLE_MAX_COUNT: 240,
     // Number of floating wind motes around the golfer
@@ -314,6 +324,12 @@
     GRASS_CARD_HEIGHT_YARDS: 1.05,
     // Near-white instance tints multiplied over the solid-color grass PNG
     GRASS_TINT_COLORS: [0xffffff, 0xf1f6df, 0xe2efc7, 0xf7f0dc, 0xdcebc2],
+    // Flag cloth colors; each hole picks one of these at random (hex numbers)
+    FLAG_COLORS_HEX: [0xef7f5d, 0xf0b64a, 0x4f9d69, 0x3f86c6, 0x8a6fc7, 0xd95f8a, 0x2f9e9a, 0xe8604c],
+    // Very light tree sway angle at gentle wind (radians, range: 0–0.05)
+    TREE_SWAY_RADIANS: 0.016,
+    // Tree sway bob speed (radians per second, range: 0.4–2.0)
+    TREE_SWAY_SPEED: 0.95,
     // Ambient bird count (gulls + higher soaring birds)
     GULL_COUNT: 9,
     SOARING_BIRD_COUNT: 5,
