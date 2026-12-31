@@ -55,6 +55,8 @@
   const POWER_RATE = PHYSICS_SETTINGS.POWER_FILL_RATE_PCT_PER_SEC;
   const SWEET_MIN = PHYSICS_SETTINGS.PURE_WINDOW_MIN_PERCENT;
   const MAX_AIM = PHYSICS_SETTINGS.MAX_AIM_OFFSET_RADIANS;
+  // How fast the flight trail fades in/out (opacity per second, range: 1–12)
+  const TRAIL_FADE = 8;
   // Aim-camera zoom is a multiplier on the camera-to-golfer offset (dolly in/out from the player).
   const AIM_ZOOM_MIN = CAMERA_SETTINGS.AIM_ZOOM_MIN;
   const AIM_ZOOM_MAX = CAMERA_SETTINGS.AIM_ZOOM_MAX;
@@ -171,7 +173,7 @@
   function buildBall() {
     const geo = new T.SphereGeometry(BALL_R, 20, 16);
     const mat = new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.32, metalness: 0.04, emissive: 0xfff3df, emissiveIntensity: 0.16 });
-    const mesh = new T.Mesh(geo, mat); mesh.castShadow = true; mesh.visible = false; G.scene.add(mesh);
+    const mesh = new T.Mesh(geo, mat); mesh.visible = false; G.scene.add(mesh);
     // soft contact shadow / locator beneath the ball
     const blobGeo = new T.CircleGeometry(0.26, 20); blobGeo.rotateX(-Math.PI / 2);
     const blobMat = new T.MeshBasicMaterial({ color: 0x1b2a1f, transparent: true, opacity: 0.28, depthWrite: false });
@@ -188,9 +190,9 @@
     }
     trailGeo.setIndex(new T.BufferAttribute(trailIdx, 1));
     trailGeo.setDrawRange(0, 0);
-    const trailMat = new T.MeshBasicMaterial({ color: 0xffffff, side: T.DoubleSide, toneMapped: false });
+    const trailMat = new T.MeshBasicMaterial({ color: 0xffffff, side: T.DoubleSide, transparent: true, opacity: 0, toneMapped: false });
     const trail = new T.Mesh(trailGeo, trailMat); trail.frustumCulled = false; trail.visible = false; trail.renderOrder = 3; G.scene.add(trail);
-    G.ball = { pos: new T.Vector3(), vel: new T.Vector3(), airborne: false, moving: false, radius: BALL_R, mesh, blob, trail, trailGeo, trailMat, trailPts: [], trailTimer: 0, trailDirty: false, lastSafe: { x: 0, t: 0 } };
+    G.ball = { pos: new T.Vector3(), vel: new T.Vector3(), airborne: false, moving: false, radius: BALL_R, mesh, blob, trail, trailGeo, trailMat, trailPts: [], trailTimer: 0, trailDirty: false, trailOpacity: 0, trailTargetOpacity: 0, lastSafe: { x: 0, t: 0 } };
   }
 
   function buildAim() {
@@ -274,7 +276,7 @@
       if (p.life <= 0) continue;
       // Light paper pieces: quick air drag, slow flutter, gentle gravity.
       p.vx *= drag; p.vz *= drag;
-      p.vy = p.vy * Math.exp(-0.55 * dt) - 4.6 * dt;
+      p.vy = p.vy * Math.exp(-0.55 * dt) - 1.2 * dt;
       p.sway += dt * p.spin * 3.2;
       p.x += (p.vx + Math.cos(p.sway) * 0.5) * dt;
       p.z += (p.vz + Math.sin(p.sway * 0.85) * 0.45) * dt;
@@ -1051,7 +1053,7 @@
     const h = G.hole, b = G.ball; const gy = h.heightAt(x, t);
     b.pos.set(x, gy + BALL_R, -t); b.vel.set(0, 0, 0); b.airborne = false; b.moving = false; b.fallingInCup = false;
     b.mesh.scale.setScalar(1); b.mesh.position.copy(b.pos); b.mesh.visible = true; b.blob.visible = true;
-    b.trail.visible = false; b.trailPts = []; b.trailDirty = true; b.trailTimer = 0;
+    b.trailTargetOpacity = 0; b.trailPts = []; b.trailDirty = true; b.trailTimer = 0;
   }
   function resetTransient(keepFade) {
     G.land = null;
@@ -1080,7 +1082,7 @@
     G.hole = C.buildHole(HOLES[2], 2, { speed: HOLES[2].wind.speed, dir: HOLES[2].wind.dir });
     G.holeIndex = 2; G.scene.add(G.hole.group);
     G.round.started = false; G.finalInfo = null;
-    G.ball.mesh.visible = false; G.ball.blob.visible = false; G.ball.trail.visible = false; G.ball.moving = false;
+    G.ball.mesh.visible = false; G.ball.blob.visible = false; G.ball.trailTargetOpacity = 0; G.ball.moving = false;
     clearAimVisuals();
     G.state = 'title'; G.stateTime = 0; G.titleTime = 0;
     dom.title.classList.add('is-active');
@@ -1214,7 +1216,7 @@
     G.cam.zoomCur = 1; G.cam.zoomTarget = 1; G.cam.orbitYaw = 0; G.cam.orbitPitch = 0; G.cam.orbitDrag = null;
     if (dom.canvas) dom.canvas.classList.remove('is-orbiting');
     G.swing.active = false; G.swing.t = 0; G.penaltyTimer = 0; G.holedTimer = 0; G.holedAnim = 0; G.previewKey = ''; G.preview = null;
-    G.ball.trailPts = []; G.ball.trail.visible = false; G.ball.trailDirty = true;
+    G.ball.trailPts = []; G.ball.trailTargetOpacity = 0; G.ball.trailDirty = true;
     // No golfer body: the camera is the only visible character and follows the ball.
     clearAimVisuals(); placeBall(0, 0);
     dom.powerWrap.classList.remove('is-charging', 'is-pure'); dom.holeIntro.classList.remove('is-show'); dom.toast.classList.remove('is-show');
@@ -1328,7 +1330,7 @@
     G.swing.active = true; G.swing.t = 0; G.swing.startAngle = 0; G.swing.dur = club.id === 'putter' ? 0.46 : 0.6;
     G.swing.power = power;
     G.state = 'flight'; G.stateTime = 0; G.charge.power = 0; G.charge.active = false;
-    clearAimVisuals(); G.previewKey = ''; G.ball.trailPts = [{ x: b.pos.x, y: b.pos.y, z: b.pos.z }]; G.ball.trailDirty = true; G.ball.trailTimer = 0; G.ball.trail.visible = false; G.cam.flyDir.copy(aimDir());
+    clearAimVisuals(); G.previewKey = ''; G.ball.trailPts = [{ x: b.pos.x, y: b.pos.y, z: b.pos.z }]; G.ball.trailDirty = true; G.ball.trailTimer = 0; G.ball.trailTargetOpacity = 1; G.cam.flyDir.copy(aimDir());
     // Every shot starts with the chase camera square behind the ball; drag to orbit from there.
     G.cam.orbitYaw = 0; G.cam.orbitPitch = 0; G.cam.orbitDrag = null; G.cam.flyInit = false; if (dom.canvas) dom.canvas.classList.remove('is-orbiting');
     updatePowerUI(0); dom.powerWrap.classList.remove('is-charging', 'is-pure');
@@ -1532,7 +1534,7 @@
     const t = -b.pos.z;
     b.lastSafe = { x: b.pos.x, t };
     G.pathPts.push({ x: b.pos.x, t });
-    G.ball.trail.visible = false;
+    G.ball.trailTargetOpacity = 0;
     // Hold on the resting ball, dip to black, then reveal the golfer standing beside it.
     startTransition({
       pre: TIMING_AND_FX_SETTINGS.TRANSITION_PRE_HOLD_SECONDS,
@@ -1557,7 +1559,7 @@
       spawnParticles(new T.Vector3(x, Math.max(b.pos.y, surfY + 0.1), -t), 38, { colors: [0xe6f9ff, 0x9edfeb, 0xffffff, 0x76c4d4], speed: 5.6, up: 6.6, life: 1.1, grav: 11 });
       A.splash(); setTimeout(() => A.hazard(), 420);
     }
-    b.mesh.visible = false; b.blob.visible = false; b.trail.visible = false;
+    b.mesh.visible = false; b.blob.visible = false; b.trailTargetOpacity = 0;
     showToast(kind === 'out' ? 'Out of bounds · penalty stroke' : (kind === 'sea' ? 'Into the sea · penalty stroke' : 'Water hazard · penalty stroke'), 'bad', 2300);
     setHint('Penalty — taking a drop', false);
     dom.mapDistance.textContent = Math.round(distToPin()) + ' yd';
@@ -1598,7 +1600,7 @@
     const cupFloorY = h.pinY + 0.02 - PHYSICS_SETTINGS.CUP_DEPTH_YARDS + BALL_R;
     b.moving = false; b.airborne = false; b.fallingInCup = false; b.vel.set(0, 0, 0);
     G.state = 'holed'; G.stateTime = 0; G.holedTimer = 0; G.holedAnim = 0;
-    b.pos.set(h.pinX + 0.1, cupFloorY, -h.pinT); b.mesh.position.copy(b.pos); b.mesh.visible = true; b.blob.visible = false; b.trail.visible = false;
+    b.pos.set(h.pinX + 0.1, cupFloorY, -h.pinT); b.mesh.position.copy(b.pos); b.mesh.visible = true; b.blob.visible = false; b.trailTargetOpacity = 0;
     G.round.scores[G.holeIndex] = G.holeStrokes;
     G.pathPts.push({ x: h.pinX, t: h.pinT });
     updateScoreHud(); updateLieHud(); dom.hudStrokes.textContent = G.holeStrokes;
@@ -1635,7 +1637,7 @@
   const trailTangent = new T.Vector3(), trailView = new T.Vector3(), trailSide = new T.Vector3();
   function updateTrailRibbon() {
     const b = G.ball, pts = b.trailPts, n = pts.length;
-    if (n < 2) { b.trail.visible = false; return; }
+    if (n < 2) { b.trailTargetOpacity = 0; return; }
     const halfWidth = TIMING_AND_FX_SETTINGS.BALL_TRAIL_WIDTH_YARDS * 0.5;
     const pos = b.trailGeo.attributes.position.array, cam = G.camera.position;
     for (let i = 0; i < n; i++) {
@@ -1654,7 +1656,6 @@
     }
     b.trailGeo.attributes.position.needsUpdate = true;
     b.trailGeo.setDrawRange(0, (n - 1) * 6);
-    b.trail.visible = true;
   }
   function updateFlightTrail(dt) {
     const b = G.ball; if (!b.moving) return;
@@ -1668,6 +1669,12 @@
       }
     }
     if (b.trailPts.length > 1) updateTrailRibbon();
+  }
+  function updateTrailOpacity(dt) {
+    const b = G.ball; if (!b) return;
+    b.trailOpacity += (b.trailTargetOpacity - b.trailOpacity) * (1 - Math.exp(-TRAIL_FADE * dt));
+    b.trailMat.opacity = b.trailOpacity;
+    b.trail.visible = b.trailOpacity > 0.005;
   }
   function syncBallVisuals() {
     const h = G.hole, b = G.ball; if (!h || G.state === 'title') return;
@@ -2137,7 +2144,7 @@
       case 'paused': break;
     }
     if (G.state !== 'title' && G.state !== 'boot' && G.hole) updateGolfer(dt);
-    updateSunAndShadow(); syncBallVisuals();
+    updateSunAndShadow(); syncBallVisuals(); updateTrailOpacity(dt);
     if (G.hole && !dom.hud.classList.contains('is-hidden')) drawMinimap();
     if (G.mapOpen) renderFullMap();
     G.renderer.render(G.scene, G.camera);
