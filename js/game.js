@@ -89,7 +89,8 @@
     titleTime: 0, previewKey: '', preview: null, mapBase: null, mapFns: null, audio: null,
     sunLogo: null, night: false, nightAmount: 0, nightTarget: 0,
     toastTimer: 0, introTimer: 0, fadeTimer: 0, fadeLiftTimer: 0, exitingToTitle: false, debug: false,
-    land: null, mapOpen: false, mo: null
+    land: null, mapOpen: false, mo: null,
+    levelFade: null,
   };
 
   function aimDir() { return new T.Vector3(Math.sin(G.aimYaw), 0, -Math.cos(G.aimYaw)); }
@@ -1067,11 +1068,43 @@
     G.round = { scores: new Array(HOLES.length).fill(null), started: true, best: readBest() };
     G.finalInfo = null;
     rollWinds();
+    if (isCoarse()) requestAnimationFrame(placeTouchControls);
+    // Black fade out, reveal the level (camera already at the aim pose, no intro pan), then fade in.
+    if (G.state === 'title') {
+      G.levelFade = { phase: 'out', t: 0, outMs: TIMING_AND_FX_SETTINGS.TITLE_TO_LEVEL_FADE_OUT_MS, inMs: TIMING_AND_FX_SETTINGS.TITLE_TO_LEVEL_FADE_IN_MS, startHole: startHole || 0 };
+      dom.fade.classList.add('is-on');
+      return;
+    }
+    beginLevel(startHole || 0);
+  }
+  // Load a hole with the camera already framed on the aim pose and the aim state active.
+  function beginLevel(startHole) {
     dom.title.classList.remove('is-active');
     dom.hud.classList.remove('is-hidden'); dom.hud.classList.add('is-live');
     dom.touchControls.classList.add('is-live');
-    if (isCoarse()) requestAnimationFrame(placeTouchControls);
-    loadHole(startHole || 0);
+    loadHole(startHole);
+    // Skip the intro pan: snap straight to the aim framing and hand control to the player.
+    G.state = 'aim'; G.stateTime = 0; G.introT = 0;
+    const ap = computeAimPose(); G.cam.pos.copy(ap.pos); G.cam.look.copy(ap.look); G.cam.fov = ap.fov; applyCamera();
+    clearAimVisuals(); updatePreview(true); setHint('', false);
+  }
+  // Drive the title->level black fade in the frame loop.
+  function updateLevelFade(dt) {
+    const f = G.levelFade; if (!f) return;
+    if (f.phase === 'out') {
+      f.t += dt * 1000;
+      if (f.t >= f.outMs) {
+        f.phase = 'in'; f.t = 0;
+        dom.title.classList.remove('is-active');
+        dom.hud.classList.remove('is-hidden'); dom.hud.classList.add('is-live');
+        dom.touchControls.classList.add('is-live');
+        beginLevel(f.startHole);
+        dom.fade.classList.remove('is-on');
+      }
+    } else {
+      f.t += dt * 1000;
+      if (f.t >= f.inMs) { G.levelFade = null; dom.fade.classList.remove('is-on'); }
+    }
   }
   function loadHole(index) {
     closeModal(true);
@@ -1930,7 +1963,9 @@
       updateParticles(dt); updateWindMotes(dt);
       if (A) A.update();
     }
-    switch (G.state) {
+    if (G.levelFade) {
+      updateLevelFade(dt);
+    } else switch (G.state) {
       case 'title': updateTitleCamera(dt); break;
       case 'intro': {
         G.introT += dt;

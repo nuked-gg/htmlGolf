@@ -198,6 +198,9 @@
     // Black fade timing when returning to the title screen (milliseconds)
     TITLE_EXIT_SWAP_MS: 380,
     TITLE_EXIT_FADE_LIFT_MS: 600,
+    // Black fade timing for going from the title screen into a level (milliseconds)
+    TITLE_TO_LEVEL_FADE_OUT_MS: 420,
+    TITLE_TO_LEVEL_FADE_IN_MS: 420,
     // Max time to wait for webfonts before booting anyway (milliseconds)
     FONT_LOAD_TIMEOUT_MS: 1300,
     // Default landing fade-to-black transition durations (seconds)
@@ -315,7 +318,13 @@
     GULL_COUNT: 9,
     SOARING_BIRD_COUNT: 5,
     // Ambient insects drifting over flower fields and rough
-    INSECT_COUNT: 42
+    INSECT_COUNT: 42,
+    // Night-time fireflies that fade in as birds and day insects fade out (range: 20–100)
+    FIREFLY_COUNT: 46,
+    // Firefly glow point size in yards (range: 0.25–0.7)
+    FIREFLY_SIZE_YARDS: 0.42,
+    // Warm light colors for fireflies (hex numbers)
+    FIREFLY_COLORS_HEX: [0xfff3a0, 0xe8ff9a, 0xd6ffae, 0xffe27a]
   };
 
   /* ───────────── Generated hole names ───────────── */
