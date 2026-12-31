@@ -1114,7 +1114,7 @@
     updateAimBase(); updateClubHud(); updateLieHud(); updatePowerUI(0); updateWindHud();
     dom.powerWrap.classList.remove('is-charging', 'is-pure');
     G.previewKey = ''; updatePreview(true);
-    setHint(hintHTML(), false);
+    setHint('', false);
     if (isCoarse()) requestAnimationFrame(placeTouchControls);
     G.ball.mesh.visible = true; G.ball.blob.visible = true; G.ball.mesh.scale.setScalar(1);
   }
@@ -1129,7 +1129,7 @@
   function cancelCharge() {
     if (G.state !== 'charging') return;
     G.state = 'aim'; G.stateTime = 0; G.charge.active = false; G.charge.power = 0; G.charge.dir = 1;
-    dom.powerWrap.classList.remove('is-charging', 'is-pure'); updatePowerUI(0); G.previewKey = ''; updatePreview(true); setHint(hintHTML(), false);
+    dom.powerWrap.classList.remove('is-charging', 'is-pure'); updatePowerUI(0); G.previewKey = ''; updatePreview(true); setHint('', false);
   }
   function releaseCharge() {
     if (G.state !== 'charging') return;
@@ -1152,7 +1152,6 @@
     clearAimVisuals();
     dom.powerWrap.classList.remove('is-charging', 'is-pure'); updatePowerUI(0);
     setHint(opts.hint || 'Ball at rest', false);
-    dom.shotHint.classList.remove('is-hot');
     if (isCoarse()) requestAnimationFrame(placeTouchControls);
     if (G.land.pre <= 0) { G.land.phase = 'out'; dom.fade.classList.add('is-on'); }
   }
@@ -1185,7 +1184,7 @@
       applyCamera();
       if (L.t >= L.inDur) {
         G.state = 'aim'; G.stateTime = 0; G.land = null;
-        G.previewKey = ''; updatePreview(true); setHint(hintHTML(), false);
+        G.previewKey = ''; updatePreview(true); setHint('', false);
         if (isCoarse()) requestAnimationFrame(placeTouchControls);
       }
     }
@@ -1424,7 +1423,7 @@
     }
     b.mesh.visible = false; b.blob.visible = false; b.trail.visible = false;
     showToast(kind === 'out' ? 'Out of bounds · penalty stroke' : (kind === 'sea' ? 'Into the sea · penalty stroke' : 'Water hazard · penalty stroke'), 'bad', 2300);
-    setHint('Penalty — taking a drop', false, false); dom.shotHint.classList.remove('is-hot');
+    setHint('Penalty — taking a drop', false);
     dom.mapDistance.textContent = Math.round(distToPin()) + ' yd';
   }
   function updatePenalty(dt) {
@@ -1669,7 +1668,7 @@
         '<div class="feature-card"><div class="feature-icon">◎</div><strong>Strokes &amp; scoring</strong><p>Each hole is scored in strokes; fewest over the nine holes wins. Par sets the target per hole, and the scorecard tracks your round. Bogeys, birdies and better are all relative to par.</p></div>' +
         '<div class="feature-card"><div class="feature-icon">◍</div><strong>Flags, cups &amp; greens</strong><p>Put the ball in the cup to hole out. The flag sticks out of the green and the pin is the target — aim past it on long approaches and let the slope guide you.</p></div>' +
         '<div class="feature-card"><div class="feature-icon">⤒</div><strong>Clubs &amp; power</strong><p>Pick a club for the distance you need (<kbd>Q</kbd>/<kbd>E</kbd> or keys <kbd>1</kbd>–<kbd>5</kbd>). Charge the power meter and release in the gold Pure window (91–100%) for a cleaner strike.</p></div>' +
-        '<div class="feature-card"><div class="feature-icon">⛭</div><strong>Course guide</strong><p>This screen. Use it to learn the controls, penalties and features any time you pause or from the title screen.</p></div>' +
+        '<div class="feature-card"><div class="feature-icon">⛭</div><strong>How to play</strong><p>This screen. Use it to learn the controls, penalties and features any time you pause or from the title screen.</p></div>' +
         '</div>';
     }
     return '<button class="modal-close" data-action="close-modal" aria-label="Close guide">' + CLOSE_SVG + '</button>' +
@@ -1748,14 +1747,6 @@
         if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleNight(); }
       });
     }
-    document.querySelectorAll('.title-word').forEach((word) => {
-      word.addEventListener('click', () => {
-        if (G.audio) G.audio.ui();
-        word.classList.remove('is-knocked');
-        void word.offsetWidth; // restart the animation if clicked again
-        word.classList.add('is-knocked');
-      });
-    });
     window.addEventListener('pointermove', (e) => {
       if (G.state !== 'aim' && G.state !== 'charging') return;
       if (G.mapOpen || modalOpen() || dom.title.classList.contains('is-active')) { G.lastPointerX = 0; return; }

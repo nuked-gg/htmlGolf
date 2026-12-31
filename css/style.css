@@ -127,16 +127,6 @@ body.is-night .title-shade {
 }
 body.is-night .title-est, body.is-night .title-meta span, body.is-night .tstat span { color: rgba(226, 233, 255, .6); }
 
-/* A word knocked over: stays hanging on its left edge and swings out before settling. */
-.title-word { display: inline-block; transform-origin: 0% 85%; cursor: var(--cursor-ball-pointer); }
-.title-word.is-knocked { animation: knockOver 1.5s var(--ease) 1 both; }
-@keyframes knockOver {
-  0% { transform: rotate(0deg) translateY(0); }
-  28% { transform: rotate(-76deg) translateY(2px); }
-  52% { transform: rotate(-96deg) translateY(-4px); }
-  100% { transform: rotate(0deg) translateY(0); }
-}
-.title-word.is-knocked:active { animation-duration: .6s; }
 .title-actions { display: flex; align-items: center; justify-content: center; gap: 14px; margin-top: 40px; opacity: 0; animation: riseIn 1s .5s var(--ease) forwards; }
 @keyframes riseIn { from { opacity: 0; transform: translateY(22px); } to { opacity: 1; transform: translateY(0); } }
 
