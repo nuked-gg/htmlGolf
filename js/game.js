@@ -2043,6 +2043,11 @@
         try {
           initScene();
           A = new window.GolfAudio(); G.audio = A;
+          // Start the ambient bed at boot, then resume it on the first user gesture (autoplay policy).
+          A.init();
+          const resumeAudio = () => { if (A && A.ctx && A.ctx.state === 'suspended') A.ctx.resume().catch(() => {}); };
+          window.addEventListener('pointerdown', resumeAudio, { once: true });
+          window.addEventListener('keydown', resumeAudio, { once: true });
           bindInput(); updateSoundUI();
           updateNightToggle();
           enterTitle();
