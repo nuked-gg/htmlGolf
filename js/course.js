@@ -22,8 +22,12 @@
     COURSE_SETTINGS.MOON_DIRECTION.z
   ).normalize();
   const FOG_COLOR = new T.Color(COURSE_SETTINGS.FOG_COLOR_HEX);
-  const NIGHT_SKY_COLOR = new T.Color(COURSE_SETTINGS.NIGHT_SKY_COLOR_HEX);
-  const NIGHT_ZENITH_COLOR = new T.Color(COURSE_SETTINGS.NIGHT_ZENITH_COLOR_HEX);
+  // Sky and ocean shaders write colors straight to the screen (no tone mapping), so their
+  // night hex colors are stored as-is instead of being linearized like lit-material colors.
+  const shaderColor = (hex) => new T.Color().setHex(hex, T.LinearSRGBColorSpace);
+  const NIGHT_SKY_COLOR = shaderColor(COURSE_SETTINGS.NIGHT_SKY_COLOR_HEX);
+  const NIGHT_ZENITH_COLOR = shaderColor(COURSE_SETTINGS.NIGHT_ZENITH_COLOR_HEX);
+  const NIGHT_SEA_COLOR = shaderColor(COURSE_SETTINGS.NIGHT_SEA_COLOR_HEX);
   const SEA_LEVEL = COURSE_SETTINGS.SEA_LEVEL_YARDS;
   const BALL_R = PHYSICS_SETTINGS.BALL_RADIUS_YARDS;
   const X_MIN = COURSE_SETTINGS.WORLD_MIN_X_YARDS;
@@ -82,26 +86,31 @@
       vec3 n = normalize(vec3(hl - hr, 1.8 * e, hd - hu));
       vec3 V = normalize(cameraPosition - vWorld);
       float fres = pow(1.0 - clamp(dot(V, n), 0.0, 1.0), 2.8);
-      vec3 deep = vec3(.03, .22, .30);
-      vec3 shallow = vec3(.14, .49, .53);
-      vec3 col = mix(deep, shallow, clamp(vWave * .65 + .48, 0.0, 1.0));
-      float dayAmount = 1.0 - uNight;
-      // Grazing reflection is what paints a bright line on the horizon. Keep it for day only.
-      col = mix(col, vec3(.58, .76, .82), fres * .64 * mix(1.0, 0.1, uNight));
-      vec3 R = reflect(-uSunDir, n);
-      float sd = max(dot(R, V), 0.0);
-      col += vec3(1.0, .78, .50) * (pow(sd, 110.0) * 1.6 + pow(sd, 620.0) * 2.1) * dayAmount;
-      vec3 Rm = reflect(-uMoonDir, n);
-      float md = max(dot(Rm, V), 0.0);
-      // A small cool glint from the moon, not a bright path running into the sea line.
-      col += vec3(.75, .84, 1.0) * (pow(md, 160.0) * 0.35 + pow(md, 520.0) * 0.7) * uNight;
+      float waveMix = clamp(vWave * .65 + .48, 0.0, 1.0);
       float foamNoise = 0.09 * sin(vWorld.x * 0.39 + uTime * 1.7) * cos(vWorld.z * 0.29 - uTime * 1.3);
       float crest = smoothstep(.52, .88, vWave + foamNoise);
-      col = mix(col, vec3(.88, .94, .93), crest * .34 * mix(1.0, 0.16, uNight));
-      vec3 fogCol = mix(uFogColor, uNightSea, uNight);
-      col = mix(col, fogCol, smoothstep(220.0, 1080.0, vViewDist));
-      col = mix(col, uNightSea, uNight);
-      gl_FragColor = vec4(col, 1.0);
+      float farFog = smoothstep(220.0, 1080.0, vViewDist);
+
+      // Day water: teal shallows, warm sun glint, pale foam and a soft horizon haze.
+      vec3 dayCol = mix(vec3(.03, .22, .30), vec3(.14, .49, .53), waveMix);
+      dayCol = mix(dayCol, vec3(.58, .76, .82), fres * .64);
+      vec3 R = reflect(-uSunDir, n);
+      float sd = max(dot(R, V), 0.0);
+      dayCol += vec3(1.0, .78, .50) * (pow(sd, 110.0) * 1.6 + pow(sd, 620.0) * 2.1);
+      dayCol = mix(dayCol, vec3(.88, .94, .93), crest * .34);
+      dayCol = mix(dayCol, uFogColor, farFog);
+
+      // Night water: deep blue that keeps wave shading, moon glints and faint crests, and
+      // stays darker than the horizon glow so the sea edge reads clearly after dark.
+      vec3 nightCol = mix(uNightSea * .55, uNightSea + vec3(.05, .10, .15), waveMix);
+      nightCol = mix(nightCol, vec3(.20, .32, .48), fres * .26);
+      vec3 Rm = reflect(-uMoonDir, n);
+      float md = max(dot(Rm, V), 0.0);
+      nightCol += vec3(.75, .84, 1.0) * (pow(md, 120.0) * .55 + pow(md, 480.0) * .95);
+      nightCol = mix(nightCol, vec3(.40, .52, .68), crest * .20);
+      nightCol *= 1.0 - smoothstep(240.0, 980.0, vViewDist) * .30;
+
+      gl_FragColor = vec4(mix(dayCol, nightCol, uNight), 1.0);
     }`;
   const skyVert = `
     varying vec3 vDir;
@@ -116,6 +125,7 @@
     uniform vec3 uNightHorizon;
     uniform vec3 uNightZenith;
     uniform float uMoonBloom;
+    uniform float uCloudOpacity;
     uniform float uNight;
     varying vec3 vDir;
     float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -133,39 +143,46 @@
       vec3 d = normalize(vDir);
       float h = d.y;
       float sd = max(dot(d, uSunDir), 0.0);
+      float md = max(dot(d, uMoonDir), 0.0);
       vec3 horizon = vec3(.96, .83, .70);
       vec3 mid = vec3(.55, .76, .88);
       vec3 zenith = vec3(.19, .43, .68);
-      vec3 col = mix(horizon, mid, smoothstep(0.0, 0.26, h));
-      col = mix(col, zenith, smoothstep(0.20, 0.78, h));
+      vec3 dayCol = mix(horizon, mid, smoothstep(0.0, 0.26, h));
+      dayCol = mix(dayCol, zenith, smoothstep(0.20, 0.78, h));
       float dayAmount = 1.0 - uNight;
       // The low sun's wide glow is what used to brighten the sea line. It leaves with the day.
-      col = mix(col, vec3(.94, .80, .66), pow(sd, 4.0) * .42 * (1.0 - smoothstep(0.0, 0.62, h)) * dayAmount);
-      col += vec3(1.0, .86, .62) * smoothstep(.9990, .99975, sd) * 1.35 * dayAmount;
-      col += vec3(1.0, .72, .45) * pow(sd, 120.0) * .55 * dayAmount;
-      if (h > 0.0) {
-        vec2 uv = d.xz / (h + .22) * .55 + vec2(uTime * .004, 0.0);
-        float c = fbm(uv * 1.55 + vec2(3.2, 1.4));
-        float c2 = fbm(uv * 3.1 + 11.0);
-        float cloud = smoothstep(.50, .72, c) * smoothstep(.006, .11, h) * (1.0 - smoothstep(.48, .82, h));
-        vec3 cloudCol = mix(vec3(.98, .87, .80), vec3(1.0, .95, .88), smoothstep(.4, .8, c2));
-        cloudCol = mix(cloudCol, vec3(1.0, .80, .60), pow(sd, 3.0) * .5 * dayAmount);
-        col = mix(col, cloudCol, cloud * .72 * dayAmount);
-      }
-      if (h < .0) col = mix(horizon, vec3(.74, .77, .74), smoothstep(0.0, -.22, h));
-      // One dark color over the whole dome, horizon included, so it meets the sea.
-      vec3 nightCol = mix(uNightHorizon, uNightZenith, smoothstep(0.08, 0.9, max(h, 0.0)));
-      col = mix(col, nightCol, uNight);
-      float md = max(dot(d, uMoonDir), 0.0);
+      dayCol = mix(dayCol, vec3(.94, .80, .66), pow(sd, 4.0) * .42 * (1.0 - smoothstep(0.0, 0.62, h)) * dayAmount);
+      dayCol += vec3(1.0, .86, .62) * smoothstep(.9990, .99975, sd) * 1.35 * dayAmount;
+      dayCol += vec3(1.0, .72, .45) * pow(sd, 120.0) * .55 * dayAmount;
+      if (h < .0) dayCol = mix(horizon, vec3(.74, .77, .74), smoothstep(0.0, -.22, h));
+      // Night dome: dark zenith with a soft glow band at the horizon so the sea line stays readable.
+      vec3 nightCol = mix(uNightHorizon, uNightZenith, smoothstep(0.0, 0.55, max(h, 0.0)));
+      nightCol += uNightHorizon * 0.28 * exp(-max(h, 0.0) * 16.0);
+      vec3 col = mix(dayCol, nightCol, uNight);
+      vec2 starCell = floor(d.xy * 210.0 + d.z * 140.0);
+      float star = step(0.9972, hash(starCell)) * smoothstep(0.18, 0.4, h);
+      col += vec3(0.72, 0.8, 1.0) * star * 0.28 * uNight;
       float moonDisc = smoothstep(0.99855, 0.99925, md);
       // Bloom stays local to the moon. It falls off before it can light the horizon.
       float moonBloom = pow(md, 72.0) * 0.7 + pow(md, 22.0) * 0.22 + pow(md, 8.0) * 0.045;
       vec3 moonCol = vec3(0.86, 0.91, 1.0);
       col += moonCol * moonDisc * 1.35 * uNight;
       col += moonCol * moonBloom * uMoonBloom * uNight;
-      vec2 starCell = floor(d.xy * 210.0 + d.z * 140.0);
-      float star = step(0.9972, hash(starCell)) * smoothstep(0.18, 0.4, h);
-      col += vec3(0.72, 0.8, 1.0) * star * 0.28 * uNight;
+      // Clouds stay in the sky after dark as dim moonlit shapes instead of disappearing.
+      if (h > 0.0) {
+        vec2 uv = d.xz / (h + .22) * .55 + vec2(uTime * .004, 0.0);
+        float c = fbm(uv * 1.55 + vec2(3.2, 1.4));
+        float c2 = fbm(uv * 3.1 + 11.0);
+        float cloud = smoothstep(.50, .72, c) * smoothstep(.006, .11, h) * (1.0 - smoothstep(.48, .82, h));
+        vec3 dayCloud = mix(vec3(.98, .87, .80), vec3(1.0, .95, .88), smoothstep(.4, .8, c2));
+        dayCloud = mix(dayCloud, vec3(1.0, .80, .60), pow(sd, 3.0) * .5 * dayAmount);
+        vec3 nightCloud = mix(vec3(.17, .24, .37), vec3(.32, .41, .58), smoothstep(.35, .8, c2));
+        // Moonlit silver edges on the clouds nearest the moon.
+        nightCloud += vec3(.38, .46, .62) * pow(md, 10.0) * .55;
+        vec3 cloudCol = mix(dayCloud, nightCloud, uNight);
+        float cloudAlpha = cloud * mix(.72, uCloudOpacity, uNight);
+        col = mix(col, cloudCol, cloudAlpha);
+      }
       gl_FragColor = vec4(col, 1.0);
     }`;
 
@@ -176,7 +193,7 @@
         uSunDir: { value: SUN_DIR.clone() },
         uMoonDir: { value: MOON_DIR.clone() },
         uFogColor: { value: FOG_COLOR.clone() },
-        uNightSea: { value: NIGHT_SKY_COLOR.clone() },
+        uNightSea: { value: NIGHT_SEA_COLOR.clone() },
         uNight: { value: 0 }
       },
       vertexShader: oceanVert, fragmentShader: oceanFrag, toneMapped: false
@@ -190,6 +207,7 @@
       uNightHorizon: { value: NIGHT_SKY_COLOR.clone() },
       uNightZenith: { value: NIGHT_ZENITH_COLOR.clone() },
       uMoonBloom: { value: COURSE_SETTINGS.MOON_BLOOM_STRENGTH },
+      uCloudOpacity: { value: COURSE_SETTINGS.NIGHT_CLOUD_OPACITY },
       uNight: { value: 0 }
     };
     const mesh = new T.Mesh(new T.SphereGeometry(1700, 40, 24), new T.ShaderMaterial({
@@ -498,6 +516,9 @@
       blob(1.0); ctx.fillStyle = SOLID_COLOR_PALETTE.BUNKER_SAND; ctx.fill();
     });
 
+    // Keep a copy of the painted surface map so grass tufts can borrow the exact color beneath them.
+    const mapPixels = ctx.getImageData(0, 0, W, H).data;
+
     /* ───────── Terrain mesh ───────── */
     const nx = 132, nt = Math.min(440, Math.round(T_LEN / 1.72));
     const pos = new Float32Array((nx + 1) * (nt + 1) * 3);
@@ -779,6 +800,7 @@
     /* ───────── Flat 2D dune grass cards (real PNG tuft texture) ───────── */
     const gc = def.grass;
     const tuftList = [];
+    let grassSway = null;
     if (gc && gc.count) {
       const targetGrassCount = Math.round(gc.count * ENVIRONMENT_DETAIL_SETTINGS.GRASS_DENSITY_MULTIPLIER);
       const cardCount = Math.max(1, Math.round(ENVIRONMENT_DETAIL_SETTINGS.GRASS_CARDS_PER_TUFT));
@@ -794,10 +816,85 @@
       }
       const tuftGeo = mergeGeometries(tuftParts); tuftParts.forEach(g => g.dispose());
       const grassTex = window.GolfTextures.get('grassTuft');
+
+      // Average color of the opaque pixels in grass-tuft.png. Dividing the ground color by this
+      // gives an instance tint so the blades (average) match the painted terrain under them.
+      const textureAvg = new T.Color(1, 1, 1);
+      try {
+        const sampleCanvas = document.createElement('canvas');
+        sampleCanvas.width = grassTex.image.width; sampleCanvas.height = grassTex.image.height;
+        const sampleCtx = sampleCanvas.getContext('2d', { willReadFrequently: true });
+        sampleCtx.drawImage(grassTex.image, 0, 0);
+        const pxData = sampleCtx.getImageData(0, 0, sampleCanvas.width, sampleCanvas.height).data;
+        let sumR = 0, sumG = 0, sumB = 0, opaqueCount = 0;
+        for (let i = 0; i < pxData.length; i += 4) {
+          if (pxData[i + 3] > 128) { sumR += pxData[i]; sumG += pxData[i + 1]; sumB += pxData[i + 2]; opaqueCount++; }
+        }
+        if (opaqueCount) textureAvg.setRGB(sumR / opaqueCount / 255, sumG / opaqueCount / 255, sumB / opaqueCount / 255, T.SRGBColorSpace);
+      } catch (err) { /* canvas read blocked: fall back to white */ }
+      const groundSample = new T.Color();
+      function grassColorAt(x, t, shade) {
+        const mapX = clamp(Math.floor(px(x)), 0, W - 1), mapY = clamp(Math.floor(py(t)), 0, H - 1);
+        const p = (mapY * W + mapX) * 4;
+        groundSample.setRGB(mapPixels[p] / 255, mapPixels[p + 1] / 255, mapPixels[p + 2] / 255, T.SRGBColorSpace);
+        return new T.Color(
+          clamp(groundSample.r / Math.max(textureAvg.r, 0.02), 0, 4) * shade,
+          clamp(groundSample.g / Math.max(textureAvg.g, 0.02), 0, 4) * shade,
+          clamp(groundSample.b / Math.max(textureAvg.b, 0.02), 0, 4) * shade
+        );
+      }
+
       const tuftMat = new T.MeshStandardMaterial({
         map: grassTex, color: 0xffffff, alphaTest: 0.45, side: T.DoubleSide,
         roughness: 0.94, metalness: 0
       });
+      // Wind sway: tips bend with the wind like the flag, with a wave rolling along the wind
+      // direction so neighbouring tufts lean in sequence instead of all at once.
+      const wLen = Math.hypot(windX, windZ);
+      grassSway = {
+        uniforms: {
+          uTime: { value: 0 },
+          uWindDir: { value: new T.Vector2(wLen > 0.001 ? windX / wLen : 1, wLen > 0.001 ? windZ / wLen : 0) },
+          uSwayDistance: { value: 0 },
+          uSwaySpeed: { value: ENVIRONMENT_DETAIL_SETTINGS.GRASS_SWAY_SPEED },
+          uWaveFrequency: { value: ENVIRONMENT_DETAIL_SETTINGS.GRASS_SWAY_WAVE_FREQUENCY },
+          uGustAmount: { value: ENVIRONMENT_DETAIL_SETTINGS.GRASS_SWAY_GUST_AMOUNT },
+          uCardHeight: { value: cardH }
+        }
+      };
+      tuftMat.onBeforeCompile = (shader) => {
+        Object.assign(shader.uniforms, grassSway.uniforms);
+        shader.vertexShader = shader.vertexShader
+          .replace('#include <common>', `#include <common>
+            uniform float uTime;
+            uniform vec2 uWindDir;
+            uniform float uSwayDistance;
+            uniform float uSwaySpeed;
+            uniform float uWaveFrequency;
+            uniform float uGustAmount;
+            uniform float uCardHeight;`)
+          .replace('#include <project_vertex>', `
+            vec4 mvPosition = vec4( transformed, 1.0 );
+            #ifdef USE_INSTANCING
+              mvPosition = instanceMatrix * mvPosition;
+            #endif
+            // Only the upper card bends; the base stays rooted in the ground.
+            vec4 grassBase = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+            float bend = clamp(transformed.y / uCardHeight, 0.0, 1.0);
+            bend *= bend;
+            float alongWind = dot(grassBase.xz, uWindDir);
+            float wave = sin(alongWind * uWaveFrequency - uTime * uSwaySpeed);
+            float ripple = sin(alongWind * uWaveFrequency * 2.3 - uTime * uSwaySpeed * 1.7 + grassBase.x * 0.7);
+            float gust = 1.0 + uGustAmount * (0.6 * ripple + 0.4 * sin(uTime * uSwaySpeed * 0.55 + grassBase.z * 0.11));
+            float lean = uSwayDistance * (0.55 + 0.45 * wave) * gust * bend;
+            mvPosition.xz += uWindDir * lean;
+            mvPosition.y -= abs(lean) * 0.22 * bend;
+            mvPosition = modelViewMatrix * mvPosition;
+            gl_Position = projectionMatrix * mvPosition;`);
+      };
+      tuftMat.customProgramCacheKey = () => 'grass-sway';
+
+      const grassSpotOptions = { fw: 0.85, green: 1.055, tee: 1.05, cameraClear: false, bunkerPad: 0.5, pondPad: 1.2, creekPad: 2.0, pathPad: 1.8, sea: 0.4, lighthousePad: 4 };
       const maxTries = targetGrassCount * 10;
       for (let tries = 0; tries < maxTries && tuftList.length < targetGrassCount; tries++) {
         const t = lerp(gc.tMin, gc.tMax, rngS());
@@ -805,24 +902,44 @@
         const side = rngS() < 0.55 ? -1 : 1;
         let x = rngS() < 0.74 ? cx + side * (half + 0.9 + Math.pow(rngS(), 1.35) * 38) : lerp(gc.xMin, gc.xMax, rngS());
         x = clamp(x, gc.xMin, gc.xMax);
-        if (!freeSpot(x, t, { fw: 0.85, green: 1.055, tee: 1.05, cameraClear: false, bunkerPad: 0.5, pondPad: 1.2, creekPad: 2.0, pathPad: 1.8, sea: 0.4, lighthousePad: 4 })) continue;
+        if (!freeSpot(x, t, grassSpotOptions)) continue;
         tuftList.push({ x, t, y: heightAt(x, t) + 0.01, scale: lerp(0.75, 1.55, rngS()), rot: rngS() * TAU, tint: rngS() });
+      }
+      // Smaller tufts hug the edge of each big tuft so clumps taper out naturally.
+      const smallTintsMin = ENVIRONMENT_DETAIL_SETTINGS.GRASS_SHADE_VARIATION_MIN;
+      const smallTintsMax = ENVIRONMENT_DETAIL_SETTINGS.GRASS_SHADE_VARIATION_MAX;
+      const bigTuftCount = tuftList.length;
+      for (let i = 0; i < bigTuftCount; i++) {
+        const big = tuftList[i];
+        const smallCount = ENVIRONMENT_DETAIL_SETTINGS.GRASS_SMALL_TUFTS_MIN
+          + Math.floor(rngS() * (ENVIRONMENT_DETAIL_SETTINGS.GRASS_SMALL_TUFTS_MAX - ENVIRONMENT_DETAIL_SETTINGS.GRASS_SMALL_TUFTS_MIN + 1));
+        for (let k = 0; k < smallCount; k++) {
+          const angle = rngS() * TAU;
+          const dist = cardW * big.scale * ENVIRONMENT_DETAIL_SETTINGS.GRASS_SMALL_TUFT_EDGE_DISTANCE * lerp(0.75, 1.15, rngS());
+          const sx = big.x + Math.cos(angle) * dist, st = big.t + Math.sin(angle) * dist;
+          if (sx < gc.xMin || sx > gc.xMax || st < gc.tMin || st > gc.tMax) continue;
+          if (!freeSpot(sx, st, grassSpotOptions)) continue;
+          tuftList.push({
+            x: sx, t: st, y: heightAt(sx, st) + 0.01,
+            scale: big.scale * lerp(ENVIRONMENT_DETAIL_SETTINGS.GRASS_SMALL_TUFT_SCALE_MIN, ENVIRONMENT_DETAIL_SETTINGS.GRASS_SMALL_TUFT_SCALE_MAX, rngS()),
+            rot: rngS() * TAU, tint: rngS()
+          });
+        }
       }
       if (tuftList.length) {
         const tufts = new T.InstancedMesh(tuftGeo, tuftMat, tuftList.length);
-        const pal = ENVIRONMENT_DETAIL_SETTINGS.GRASS_TINT_COLORS;
-        const dum = new T.Object3D(), col = new T.Color();
+        const dum = new T.Object3D();
         tuftList.forEach((tu, i) => {
           dum.position.set(tu.x, tu.y, -tu.t); dum.rotation.set(0, tu.rot, 0); dum.scale.set(tu.scale, tu.scale * (0.82 + tu.tint * 0.46), tu.scale); dum.updateMatrix();
           tufts.setMatrixAt(i, dum.matrix);
-          col.setHex(pal[Math.floor(tu.tint * pal.length) % pal.length]);
-          tufts.setColorAt(i, col);
+          tufts.setColorAt(i, grassColorAt(tu.x, tu.t, lerp(smallTintsMin, smallTintsMax, tu.tint)));
         });
         tufts.instanceMatrix.needsUpdate = true; if (tufts.instanceColor) tufts.instanceColor.needsUpdate = true;
         tufts.castShadow = false; tufts.receiveShadow = true;
         group.add(tufts); hole.disposables.push(tuftGeo, tuftMat);
-      } else { tuftGeo.dispose(); tuftMat.dispose(); }
+      } else { tuftGeo.dispose(); tuftMat.dispose(); grassSway = null; }
     }
+    hole.grassSway = grassSway;
 
     /* ───────── Detailed 3D wildflowers & optional flower field meadow ───────── */
     if (def.flowers || def.flowerField) {
@@ -1344,6 +1461,15 @@
           }
           tg.canopy.instanceMatrix.needsUpdate = true; tg.trunks.instanceMatrix.needsUpdate = true;
         }
+      }
+      // Grass cards lean and roll with the wind like the flag.
+      if (hole.grassSway) {
+        const gu = hole.grassSway.uniforms;
+        const gWindLen = Math.hypot(hole.wind.x, hole.wind.z);
+        if (gWindLen > 0.001) gu.uWindDir.value.set(hole.wind.x / gWindLen, hole.wind.z / gWindLen);
+        const windFactor = clamp((hole.wind.speed || 0) / ENVIRONMENT_DETAIL_SETTINGS.GRASS_SWAY_FULL_WIND_MPH, 0.35, 1.5);
+        gu.uSwayDistance.value = ENVIRONMENT_DETAIL_SETTINGS.GRASS_SWAY_DISTANCE_YARDS * windFactor;
+        gu.uTime.value = time;
       }
       // Day birds and insects fade out while the night fireflies fade in.
       const nightMix = clamp(hole.night || 0, 0, 1);

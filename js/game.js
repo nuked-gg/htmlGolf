@@ -50,6 +50,7 @@
   const GRAV = PHYSICS_SETTINGS.GRAVITY_YARDS_PER_SEC_SQ;
   const DRAG = PHYSICS_SETTINGS.AIR_DRAG_FACTOR;
   const WIND_ACC = PHYSICS_SETTINGS.WIND_ACCELERATION_FACTOR;
+  const WIND_CURVE = PHYSICS_SETTINGS.WIND_CURVE_FACTOR;
   const PHYS_DT = PHYSICS_SETTINGS.PHYSICS_STEP_SECONDS;
   const POWER_RATE = PHYSICS_SETTINGS.POWER_FILL_RATE_PCT_PER_SEC;
   const SWEET_MIN = PHYSICS_SETTINGS.PURE_WINDOW_MIN_PERCENT;
@@ -901,6 +902,15 @@
     for (let i = 0; i < 520; i++) {
       const sp = Math.hypot(vx, vy, vz), k = DRAG * sp;
       vx += (-k * vx + windAx) * dt; vy += (-GRAV - k * vy) * dt; vz += (-k * vz + windAz) * dt;
+      // Wind curve in the preview so the aim arc matches the real ball flight.
+      const hs = Math.hypot(vx, vz);
+      if (hs > 0.01) {
+        const tx = vx / hs, tz = vz / hs;
+        const rx = -tz, rz = tx;
+        const cross = h.wind.x * rx + h.wind.z * rz;
+        const curve = WIND_CURVE * cross * hs;
+        vx += curve * rx * dt; vz += curve * rz * dt;
+      }
       x += vx * dt; y += vy * dt; z += vz * dt; t += dt;
       if (wet(x, -z, y)) { hazard = true; landX = x; landT = -z; landY = h.heightAt(x, -z); carry = Math.hypot(x - startX, z - startZ); break; }
       const g2 = h.heightAt(x, -z);
@@ -1014,8 +1024,9 @@
     G.cam.pos.copy(b.pos).add(G.cam.flyOff);
     const camFloor = G.hole.heightAt(clamp(G.cam.pos.x, G.hole.xMin + 3, G.hole.xMax - 3), clamp(-G.cam.pos.z, G.hole.tMin + 4, G.hole.tMax - 4)) + 1.5;
     if (G.cam.pos.y < camFloor) { G.cam.pos.y = camFloor; G.cam.flyOff.y = camFloor - b.pos.y; }
-    // Look straight at the ball so it stays centred through flight, bounces and rolling.
-    G.cam.look.copy(b.pos);
+    // Look at a point directly above the ball so the ball sits lower in the frame.
+    // The height is set by CAMERA_SETTINGS.BALL_LOOK_HEIGHT_YARDS.
+    G.cam.look.copy(b.pos).addScaledVector(T.Object3D.DEFAULT_UP, CAMERA_SETTINGS.BALL_LOOK_HEIGHT_YARDS);
     G.cam.fov = damp(G.cam.fov, rolling ? CAMERA_SETTINGS.ROLLING_FOV_DEGREES : CAMERA_SETTINGS.FLIGHT_FOV_DEGREES, 3.2, dt);
     applyCamera();
   }
@@ -1451,6 +1462,17 @@
       b.vel.x += (-k * b.vel.x + windAx) * dt;
       b.vel.y += (-GRAV - k * b.vel.y) * dt;
       b.vel.z += (-k * b.vel.z + windAz) * dt;
+      // Wind curve: push perpendicular to horizontal travel so the ball slices/hooks
+      // instead of drifting straight sideways. Stronger at higher speed.
+      const hs = Math.hypot(b.vel.x, b.vel.z);
+      if (hs > 0.01) {
+        const tx = b.vel.x / hs, tz = b.vel.z / hs;
+        const rx = -tz, rz = tx; // perpendicular (right) of the travel line
+        const cross = h.wind.x * rx + h.wind.z * rz; // wind across the line of travel
+        const curve = WIND_CURVE * cross * hs;
+        b.vel.x += curve * rx * dt;
+        b.vel.z += curve * rz * dt;
+      }
       b.pos.x += b.vel.x * dt; b.pos.y += b.vel.y * dt; b.pos.z += b.vel.z * dt;
       t = -b.pos.z;
       const g2 = h.heightAt(b.pos.x, t), floor = g2 + BALL_R;

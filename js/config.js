@@ -56,12 +56,16 @@
     MOON_DIRECTION: { x: 0.34, y: 0.84, z: -0.42 },
     // How wide the moon's glow is (range: 0.3–1.6)
     MOON_BLOOM_STRENGTH: 0.9,
-    // Night sky and sea color. Same value on both so the horizon does not glow (hex)
-    NIGHT_SKY_COLOR_HEX: 0x070c14,
+    // Night sky color at the horizon (hex). A little lighter than the night sea so the sea edge stays visible.
+    NIGHT_SKY_COLOR_HEX: 0x1a2b45,
+    // Night ocean color toward the horizon (hex). Kept darker than the night sky horizon so the horizon reads.
+    NIGHT_SEA_COLOR_HEX: 0x071322,
     // Night fog color. Kept lighter than the night sky so distance fog does not go black.
     NIGHT_FOG_COLOR_HEX: 0x16233a,
     // Slightly darker color overhead. Still dark — this is not a bright gradient (hex)
-    NIGHT_ZENITH_COLOR_HEX: 0x040810,
+    NIGHT_ZENITH_COLOR_HEX: 0x050a16,
+    // How strongly night clouds show against the night sky (0 = hidden, 0.72 = daytime strength, range 0–0.72)
+    NIGHT_CLOUD_OPACITY: 0.46,
     // Moonlight key light. It keeps casting shadows after the sun is gone (hex, intensity range: 0.5–2.2)
     MOON_LIGHT_COLOR_HEX: 0xc5d4ff,
     MOON_LIGHT_INTENSITY: 1.35,
@@ -100,14 +104,16 @@
 
   /* ───────────── Ball & shot physics ───────────── */
   const PHYSICS_SETTINGS = {
-    // Visual and collision radius of the golf ball (yards, range: 0.1–0.3)
-    BALL_RADIUS_YARDS: 0.16,
+    // Visual and collision radius of the golf ball (yards, range: 0.08–0.3)
+    BALL_RADIUS_YARDS: 0.10,
     // Downward acceleration (yards/s², range: 8–14)
     GRAVITY_YARDS_PER_SEC_SQ: 10.73,
     // Air drag multiplier proportional to speed (range: 0.0005–0.004)
     AIR_DRAG_FACTOR: 0.0015,
     // How strongly wind pushes the ball in flight (range: 0.04–0.2)
     WIND_ACCELERATION_FACTOR: 0.105,
+    // How strongly wind curves the ball sideways in flight (slice/hook, range: 0–0.5)
+    WIND_CURVE_FACTOR: 0.12,
     // Fixed physics step size for stable trajectories (seconds, range: 1/240–1/60)
     PHYSICS_STEP_SECONDS: 1 / 120,
     // Max physics steps run per frame to avoid spiral-of-death on slow frames
@@ -175,6 +181,8 @@
     // Vertical orbit pitch limits (radians)
     ORBIT_PITCH_MIN_RADIANS: -0.32,
     ORBIT_PITCH_MAX_RADIANS: 0.6,
+    // Height above the ball that the in-flight camera looks at (yards, range: 0–12)
+    BALL_LOOK_HEIGHT_YARDS: 4,
     // Keyboard orbit speed during ball flight (radians/second)
     ORBIT_KEY_RATE_RAD_PER_SEC: 1.7,
     // Directional shadow map size in pixels (power of 2, range: 1024–4096)
@@ -322,8 +330,27 @@
     // Width and height of each flat grass card (yards, range: 0.8–2.2)
     GRASS_CARD_WIDTH_YARDS: 1.35,
     GRASS_CARD_HEIGHT_YARDS: 1.05,
-    // Near-white instance tints multiplied over the solid-color grass PNG
-    GRASS_TINT_COLORS: [0xffffff, 0xf1f6df, 0xe2efc7, 0xf7f0dc, 0xdcebc2],
+    // Per-tuft brightness variation around the ground color sampled underneath it (range: 0.85–1.15)
+    GRASS_SHADE_VARIATION_MIN: 0.93,
+    GRASS_SHADE_VARIATION_MAX: 1.07,
+    // Small extra tufts placed around the edge of each big tuft (count range: 0–4 each)
+    GRASS_SMALL_TUFTS_MIN: 1,
+    GRASS_SMALL_TUFTS_MAX: 3,
+    // Size of each small edge tuft relative to its big tuft (range: 0.2–0.8)
+    GRASS_SMALL_TUFT_SCALE_MIN: 0.30,
+    GRASS_SMALL_TUFT_SCALE_MAX: 0.55,
+    // Distance of small edge tufts from the big tuft centre as a fraction of its card width (range: 0.2–0.9)
+    GRASS_SMALL_TUFT_EDGE_DISTANCE: 0.5,
+    // How far grass tips lean in the wind at full wind speed (yards, range: 0–0.45)
+    GRASS_SWAY_DISTANCE_YARDS: 0.24,
+    // How fast the wind wave rolls across the grass (radians/second, range: 1–8)
+    GRASS_SWAY_SPEED: 3.2,
+    // How tightly packed the travelling wind waves are (radians per yard, range: 0.1–2.0)
+    GRASS_SWAY_WAVE_FREQUENCY: 0.55,
+    // Extra per-tuft flutter on top of the rolling wave, as a fraction of the sway (range: 0–1)
+    GRASS_SWAY_GUST_AMOUNT: 0.35,
+    // Wind speed (mph) at which grass reaches the full sway distance (range: 4–16)
+    GRASS_SWAY_FULL_WIND_MPH: 9,
     // Flag cloth colors; each hole picks one of these at random (hex numbers)
     FLAG_COLORS_HEX: [0xef7f5d, 0xf0b64a, 0x4f9d69, 0x3f86c6, 0x8a6fc7, 0xd95f8a, 0x2f9e9a, 0xe8604c],
     // Very light tree sway angle at gentle wind (radians, range: 0–0.05)
