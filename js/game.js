@@ -84,7 +84,7 @@
     penaltyTimer: 0, holedTimer: 0, holedAnim: 0, ballVisible: true,
     cam: { pos: new T.Vector3(), look: new T.Vector3(), fov: 55, introStartPos: new T.Vector3(), introStartLook: new T.Vector3(), flyDir: new T.Vector3(0, 0, -1), snap: true,
       zoomCur: 1, zoomTarget: 1, zoomMin: AIM_ZOOM_MIN, zoomMax: AIM_ZOOM_MAX,
-      orbitYaw: 0, orbitPitch: 0, orbitDrag: null, flyOff: new T.Vector3(), flyLookOff: new T.Vector3(), flyInit: false },
+      orbitYaw: 0, orbitPitch: 0, orbitDrag: null, flyOff: new T.Vector3(), flyInit: false },
     keys: { left: false, right: false }, lastPointerX: 0, pointerAim: false, touchAiming: null,
     titleTime: 0, previewKey: '', preview: null, mapBase: null, mapFns: null, audio: null,
     sunLogo: null, night: false, nightAmount: 0, nightTarget: 0,
@@ -868,8 +868,8 @@
     const pos = new T.Vector3().copy(b.pos).addScaledVector(dir, -back).addScaledVector(right, side);
     const px = clamp(pos.x, h.xMin + 3, h.xMax - 3), pt = clamp(-pos.z, h.tMin + 4, h.tMax - 4);
     pos.y = Math.max(b.pos.y + height, h.heightAt(px, pt) + 1.55);
-    const lookDist = putt ? clamp(dist * 0.72, 4, 9) : clamp(dist * 0.44 + 7, 11, 27);
-    const look = new T.Vector3().copy(b.pos).addScaledVector(dir, lookDist); look.y = b.pos.y + (putt ? 0.3 : 1.2);
+    // Aim straight at the ball so it always sits in the centre of the frame.
+    const look = new T.Vector3().copy(b.pos);
     return { pos, look, fov: putt ? CAMERA_SETTINGS.PUTTER_FOV_DEGREES : CAMERA_SETTINGS.AIM_FOV_DEGREES };
   }
   function snapAimCamera() {
@@ -920,23 +920,19 @@
     const horiz = dist * Math.cos(elev) / radius;
     const desOff = new T.Vector3().addScaledVector(vd, -back * horiz).addScaledVector(right, side * horiz);
     desOff.y = dist * Math.sin(elev);
-    const desLookOff = new T.Vector3().addScaledVector(vd, rolling ? 5.0 : 3.8);
-    desLookOff.y = Math.max(b.pos.y + 0.35, G.hole.heightAt(b.pos.x, -b.pos.z) + 0.75) - b.pos.y;
     // Smooth the camera's offset from the ball (not its world position) so it stays locked to the ball
     // at speed and orbits around it cleanly, even while the ball is flying or running.
     if (!G.cam.flyInit) {
-      // Start from a ball-centered offset rather than the aim camera's, so the chase framing
-      // and the orbit pivot are centred on the ball from the first frame of flight.
-      G.cam.flyOff.set(0, 4.5, -13.4);
-      G.cam.flyLookOff.set(0, 0.6, 3.8);
+      // Start from the current aim offset so the hand-off is seamless, then settle into the chase framing.
+      G.cam.flyOff.copy(G.cam.pos).sub(b.pos);
       G.cam.flyInit = true;
     }
     G.cam.flyOff.lerp(desOff, 1 - Math.exp(-(rolling ? 5.2 : 6.2) * dt));
-    G.cam.flyLookOff.lerp(desLookOff, 1 - Math.exp(-8 * dt));
     G.cam.pos.copy(b.pos).add(G.cam.flyOff);
     const camFloor = G.hole.heightAt(clamp(G.cam.pos.x, G.hole.xMin + 3, G.hole.xMax - 3), clamp(-G.cam.pos.z, G.hole.tMin + 4, G.hole.tMax - 4)) + 1.5;
     if (G.cam.pos.y < camFloor) { G.cam.pos.y = camFloor; G.cam.flyOff.y = camFloor - b.pos.y; }
-    G.cam.look.copy(b.pos).add(G.cam.flyLookOff);
+    // Look straight at the ball so it stays centred through flight, bounces and rolling.
+    G.cam.look.copy(b.pos);
     G.cam.fov = damp(G.cam.fov, rolling ? CAMERA_SETTINGS.ROLLING_FOV_DEGREES : CAMERA_SETTINGS.FLIGHT_FOV_DEGREES, 3.2, dt);
     applyCamera();
   }
