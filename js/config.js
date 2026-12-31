@@ -322,7 +322,7 @@
     // Night-time fireflies that fade in as birds and day insects fade out (range: 20–100)
     FIREFLY_COUNT: 46,
     // Firefly glow point size in yards (range: 0.25–0.7)
-    FIREFLY_SIZE_YARDS: 0.42,
+    FIREFLY_SIZE_YARDS: 0.55,
     // Warm light colors for fireflies (hex numbers)
     FIREFLY_COLORS_HEX: [0xfff3a0, 0xe8ff9a, 0xd6ffae, 0xffe27a]
   };

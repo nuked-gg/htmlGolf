@@ -1112,6 +1112,8 @@
     if (G.hole) { G.hole.dispose(); G.hole = null; }
     const def = HOLES[index], wind = G.winds[index] || def.wind;
     G.hole = C.buildHole(def, index, wind); G.holeIndex = index; G.scene.add(G.hole.group);
+    // New holes inherit the current day/night blend so night ambience is right from the first frame.
+    if (G.hole.setNight) G.hole.setNight(G.nightAmount);
     G.finalInfo = null;
     G.round.scores[index] = null; G.holeStrokes = 0; G.pathPts = [{ x: 0, t: 0 }];
     G.ball.lastSafe = { x: 0, t: 0 };

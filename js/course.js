@@ -394,7 +394,7 @@
       green: { ...g, x: gx, t: gt },
       pinX: gx + (g.pinDx || 0), pinT: gt + (g.pinDt || 0),
       wind: { ...wind, x: windX, z: windZ },
-      colorSeed: rngSeed,
+      colorSeed: rngSeed, night: 0,
       centerX, baseElev, fwHalf, heightAt, surfaceAt, waterAt,
       greenDist, greenPlateau,
       bunkers, ponds, creeks, creekT, island,
@@ -1123,8 +1123,8 @@
 
     /* ───────── Birds (gulls + soaring seabirds) & ambient insects ───────── */
     const birdGroup = new T.Group(); group.add(birdGroup);
-    const gullMat = new T.MeshBasicMaterial({ color: 0xf5f1e6, side: T.DoubleSide });
-    const soarMat = new T.MeshBasicMaterial({ color: 0x2a3b38, side: T.DoubleSide });
+    const gullMat = new T.MeshBasicMaterial({ color: 0xf5f1e6, side: T.DoubleSide, transparent: true });
+    const soarMat = new T.MeshBasicMaterial({ color: 0x2a3b38, side: T.DoubleSide, transparent: true });
     const wingGeo = new T.BufferGeometry();
     wingGeo.setAttribute('position', new T.Float32BufferAttribute([
       0, 0, -0.14,  0, 0, 0.28,  0.55, 0.14, 0.06,
@@ -1208,6 +1208,54 @@
     group.add(insects);
     hole.disposables.push(insectGeo, insectMat);
 
+    // Night-time fireflies: warm glowing points that crossfade in as the day birds/insects fade out.
+    const fireflyCount = ENVIRONMENT_DETAIL_SETTINGS.FIREFLY_COUNT;
+    const fireflyList = [];
+    const fireflyGeo = new T.BufferGeometry();
+    const fireflyPos = new Float32Array(fireflyCount * 3);
+    const fireflyCol = new Float32Array(fireflyCount * 3);
+    const fireflyRng = mulberry32(rngSeed + 977);
+    const fireflyPalette = ENVIRONMENT_DETAIL_SETTINGS.FIREFLY_COLORS_HEX;
+    for (let i = 0; i < fireflyCount; i++) {
+      let ax = 0, at = 0;
+      for (let tries = 0; tries < 12; tries++) {
+        if (def.flowerField && fireflyRng() < 0.5) {
+          const angle = fireflyRng() * TAU;
+          const dist = Math.sqrt(fireflyRng()) * 0.95;
+          ax = def.flowerField.x + Math.cos(angle) * def.flowerField.rx * dist;
+          at = def.flowerField.t + Math.sin(angle) * def.flowerField.rt * dist;
+        } else {
+          at = lerp(6, Math.max(24, gt), fireflyRng());
+          const side = fireflyRng() < 0.5 ? -1 : 1;
+          ax = centerX(at) + side * (fwHalf(clamp(at, def.fwStart, gt)) + 1.5 + fireflyRng() * 18);
+        }
+        if (heightAt(clamp(ax, X_MIN + 2, X_MAX - 2), clamp(at, T_MIN + 2, tMax - 2)) > SEA_LEVEL + 0.35) break;
+      }
+      const ay = heightAt(clamp(ax, X_MIN + 2, X_MAX - 2), clamp(at, T_MIN + 2, tMax - 2)) + 0.55 + fireflyRng() * 1.6;
+      fireflyList.push({
+        ax, ay, at,
+        rx: 0.8 + fireflyRng() * 1.8,
+        ry: 0.25 + fireflyRng() * 0.5,
+        rt: 0.8 + fireflyRng() * 1.8,
+        speed: 0.6 + fireflyRng() * 1.1,
+        phase: fireflyRng() * TAU
+      });
+      tmpInsectCol.setHex(fireflyPalette[Math.floor(fireflyRng() * fireflyPalette.length)]);
+      fireflyCol[i * 3] = tmpInsectCol.r;
+      fireflyCol[i * 3 + 1] = tmpInsectCol.g;
+      fireflyCol[i * 3 + 2] = tmpInsectCol.b;
+    }
+    fireflyGeo.setAttribute('position', new T.BufferAttribute(fireflyPos, 3));
+    fireflyGeo.setAttribute('color', new T.BufferAttribute(fireflyCol, 3));
+    const fireflyMat = new T.PointsMaterial({
+      size: ENVIRONMENT_DETAIL_SETTINGS.FIREFLY_SIZE_YARDS, vertexColors: true, transparent: true,
+      opacity: 0, depthWrite: false, sizeAttenuation: true, blending: T.AdditiveBlending
+    });
+    const fireflies = new T.Points(fireflyGeo, fireflyMat);
+    fireflies.frustumCulled = false; fireflies.visible = false;
+    group.add(fireflies);
+    hole.disposables.push(fireflyGeo, fireflyMat);
+
     const boats = [];
     const bRng = mulberry32(rngSeed + 909);
     function makeBoat() {
@@ -1264,6 +1312,12 @@
         hole.lighthouse.beam.rotation.y += dt * 0.42;
         if (hole.lighthouse.glow) hole.lighthouse.glow.material.opacity = hole.night * 0.9;
       }
+      // Day birds and insects fade out while the night fireflies fade in.
+      const nightMix = clamp(hole.night || 0, 0, 1);
+      const dayFade = 1 - smoothstep(0.12, 0.55, nightMix);
+      const fireflyFade = smoothstep(0.45, 0.9, nightMix);
+      birdGroup.visible = dayFade > 0.01;
+      gullMat.opacity = dayFade; soarMat.opacity = dayFade;
       // Birds (gulls flap actively, soaring seabirds glide slowly on wide thermals)
       for (let i = 0; i < birds.length; i++) {
         const b = birds[i], a = b.phase + time * b.speed;
@@ -1285,7 +1339,20 @@
         iPos[i * 3 + 2] = -ins.at + Math.cos(phase * 0.85) * ins.rt;
       }
       insectGeo.attributes.position.needsUpdate = true;
-      insectMat.size = hole.night > 0.3 ? 0.36 : 0.24;
+      insectMat.opacity = 0.85 * dayFade;
+      insects.visible = dayFade > 0.01;
+      // Fireflies drift low over the rough and brighten gently once night falls.
+      const fPos = fireflyGeo.attributes.position.array;
+      for (let i = 0; i < fireflyList.length; i++) {
+        const fl = fireflyList[i], phase = fl.phase + time * fl.speed;
+        fPos[i * 3] = fl.ax + Math.sin(phase) * fl.rx;
+        fPos[i * 3 + 1] = fl.ay + Math.sin(phase * 1.7 + i * 1.3) * fl.ry;
+        fPos[i * 3 + 2] = -fl.at + Math.cos(phase * 0.8) * fl.rt;
+      }
+      fireflyGeo.attributes.position.needsUpdate = true;
+      fireflyMat.opacity = fireflyFade * (0.82 + 0.18 * Math.sin(time * 2.2));
+      fireflyMat.size = ENVIRONMENT_DETAIL_SETTINGS.FIREFLY_SIZE_YARDS * (0.92 + 0.08 * Math.sin(time * 1.7 + 0.5));
+      fireflies.visible = fireflyFade > 0.01;
       // Gentle ripple bob on ponds
       for (let i = 0; i < hole.pondMeshes.length; i++) {
         hole.pondMeshes[i].position.y = ponds[i].waterY + Math.sin(time * 1.4 + i * 1.7) * 0.035;
