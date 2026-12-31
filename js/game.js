@@ -1264,31 +1264,32 @@
       return;
     }
 
-    // Flagpole: a thin vertical cylinder at the pin. If the ball overlaps the pole's footprint
-    // and is below its top, shove it horizontally out and damp vertical motion.
-    {
+    // Flagpole: only collide above the lower clearance near the cup, using the same
+    // damped bounce response as trees so the ball never gets flung or clipped.
+    if (G.shot.treeCooldown <= 0 && b.moving) {
       const pdx = b.pos.x - h.pinX, pdt = t - h.pinT;
       const pd2 = pdx * pdx + pdt * pdt;
       const poleR = PHYSICS_SETTINGS.FLAGPOLE_RADIUS_YARDS, poleR2 = poleR * poleR;
+      const poleBottom = h.pinY + PHYSICS_SETTINGS.FLAGPOLE_COLLISION_MIN_HEIGHT_YARDS;
       const poleTop = h.pinY + PHYSICS_SETTINGS.FLAGPOLE_HEIGHT_YARDS;
-      if (pd2 < poleR2 && b.pos.y < poleTop && b.pos.y > h.pinY - BALL_R) {
-        const pd = Math.sqrt(pd2), push = 0.18;
-        if (pd < 0.001) { b.pos.x += poleR; b.pos.z += 0.001; }
-        else {
-          const nx = pdx / pd, nt = pdt / pd;
-          b.pos.x = h.pinX + nx * (poleR + BALL_R);
-          b.pos.z = h.pinT + nt * (poleR + BALL_R);
-          b.pos.y = Math.min(b.pos.y, Math.max(h.pinY, b.pos.y));
-          const vn = b.vel.x * nx + b.vel.z * nt;
-          if (vn < 0) { b.vel.x -= 1.6 * vn * nx; b.vel.z -= 1.6 * vn * nt; }
-          b.vel.y = Math.abs(b.vel.y) * 0.3;
-        }
-        if (G.shot.treeCooldown <= 0) {
+      if (pd2 < poleR2 && b.pos.y >= poleBottom && b.pos.y < poleTop) {
+        const pd = Math.sqrt(pd2) || 0.01;
+        const nx = pdx / pd, nt = pdt / pd, nz = -nt;
+        const vn = b.vel.x * nx + b.vel.z * nz;
+        if (vn < 0) {
+          b.vel.x -= 1.55 * vn * nx;
+          b.vel.z -= 1.55 * vn * nz;
+          b.vel.x *= 0.56;
+          b.vel.z *= 0.56;
+          b.vel.y = Math.abs(b.vel.y) * 0.22 + 1.4;
+          b.airborne = true;
+          b.pos.x += nx * 0.22;
+          b.pos.z += nz * 0.22;
+          G.shot.treeCooldown = PHYSICS_SETTINGS.TREE_HIT_COOLDOWN_SECONDS;
           spawnParticles(new T.Vector3(b.pos.x, b.pos.y, b.pos.z), 8, { colors: [0xf0bb68, 0xf5f0e2], speed: 2.4, up: 1.8, life: 0.6, grav: 6 });
           A.sand();
           showToast('Flagpole!', 'bad', 1200);
         }
-        G.shot.treeCooldown = PHYSICS_SETTINGS.TREE_HIT_COOLDOWN_SECONDS;
       }
     }
 
@@ -1643,13 +1644,12 @@
     let body = '';
     if (tab === 'how') {
       body = '<div class="how-grid">' +
-        '<div class="how-card"><div class="how-icon">①</div><strong>Read the wind</strong><p>The wind pill always shows the breeze relative to your aim. It pushes the ball in flight — allow for it, especially on the island 3rd and the exposed closing stretch. Every fresh layout bends in different places — and the island 3rd reshapes between oval, S, L and kidney shores — so check the map for doglegs, S-bends and burns.</p></div>' +
-        '<div class="how-card"><div class="how-icon">②</div><strong>Take your aim</strong><p>Move the mouse to fine-tune your line around the pin, or hold <kbd>A</kbd> / <kbd>D</kbd>. The dotted arc and ring show where a full swing lands; they turn coral over trouble. Scroll the wheel to zoom the camera in or out. Click the hole map to expand it — drag to pan, scroll or pinch to zoom, <kbd>Esc</kbd> to close.</p></div>' +
-        '<div class="how-card"><div class="how-icon">③</div><strong>Charge the swing</strong><p>Hold click or <kbd>Space</kbd> to fill the power meter, then release. Let go in the gold <em>Pure</em> window (91–100%) for a striped strike. Under 5% is a practice waggle. Once struck, drag the course (or hold <kbd>A</kbd> / <kbd>D</kbd>) to orbit the moving ball.</p></div>' +
-        '<div class="how-card"><div class="how-icon">④</div><strong>Pick your club</strong><p><kbd>Q</kbd> / <kbd>E</kbd> or keys <kbd>1</kbd>–<kbd>5</kbd> cycle clubs. On the green the putter is automatic; in sand the wedge digs in and the ball stops fast.</p></div>' +
+        '<div class="how-card"><div class="how-icon">①</div><strong>Aim</strong><p><kbd>Mouse</kbd> move to line up · <kbd>A</kbd>/<kbd>D</kbd> fine-aim · <kbd>Scroll</kbd> zoom. The arc/ring show the landing; coral means trouble.</p></div>' +
+        '<div class="how-card"><div class="how-icon">②</div><strong>Swing</strong><p><kbd>Space</kbd> or hold mouse to charge · release in the gold <em>Pure</em> (91–100%) for a clean strike. Under 5% is a waggle.</p></div>' +
+        '<div class="how-card"><div class="how-icon">③</div><strong>Club</strong><p><kbd>Q</kbd>/<kbd>E</kbd> or <kbd>1</kbd>–<kbd>5</kbd> cycle clubs. Putter is automatic on the green.</p></div>' +
+        '<div class="how-card"><div class="how-icon">④</div><strong>In flight</strong><p><kbd>Drag</kbd> or <kbd>A</kbd>/<kbd>D</kbd> orbit the ball · <kbd>Esc</kbd> pause · <kbd>M</kbd> sound.</p></div>' +
         '</div>' +
-        '<div class="tips-line"><span>✦</span><p><b>Local rules.</b> Water and out of bounds cost one penalty stroke and you drop at the last safe spot. Rough and bunkers take distance off your swing. Fewest strokes over nine holes wins the evening.</p></div>' +
-        '<div class="key-row"><kbd>A</kbd><kbd>D</kbd><span style="font-size:.72rem;font-weight:600;opacity:.65;margin-left:4px">aim</span> <kbd>Q</kbd><kbd>E</kbd> <kbd>1</kbd>–<kbd>5</kbd><span style="font-size:.72rem;font-weight:600;opacity:.65;margin-left:4px">clubs</span> <kbd>Space</kbd> / hold mouse<span style="font-size:.72rem;font-weight:600;opacity:.65;margin-left:4px">swing</span> <kbd>Esc</kbd><span style="font-size:.72rem;font-weight:600;opacity:.65;margin-left:4px">pause</span> <kbd>M</kbd><span style="font-size:.72rem;font-weight:600;opacity:.65;margin-left:4px">sound</span></div>';
+        '<div class="tips-line"><span>✦</span><p><b>Penalties.</b> Water or out of bounds = +1 stroke, drop at the last safe spot. Rough/bunkers cost distance. Fewest strokes over nine wins.</p></div>';
     } else {
       body = '<div class="features-grid">' +
         '<div class="feature-card"><div class="feature-icon">✦</div><strong>Wind</strong><p>The wind pill shows the breeze relative to your aim. It pushes the ball in flight — factor it in, especially on the exposed closing stretch. A headwind costs distance; a tailwind gains it.</p></div>' +

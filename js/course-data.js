@@ -117,7 +117,7 @@
     },
     {
       id: 5, name: 'Cypress Bend', par: 4, yards: 386,
-      blurb: 'A right-hand bend guarded by tall cypress and a glassy pond short of the green.',
+      blurb: 'A right-hand bend guarded by tall cypress short of the green.',
       teeH: 3.5, greenH: 2.7, undulation: 0.7,
       knots: [[-140, 0], [-40, 0], [0, 0], [100, 2], [190, 12], [270, 32], [386, 52], [510, 54]],
       green: { dx: 0, dt: 0, rx: 13, rt: 11.5, pinDx: 1, pinDt: 1.0, tiltX: 0.011, tiltT: 0.012 },
@@ -126,7 +126,7 @@
         { t: 205, from: 'cx', dx: 22, dt: 0, rx: 9, rt: 15 },
         { from: 'green', dx: 18, dt: 2, rx: 8.5, rt: 10 }
       ],
-      ponds: [{ from: 'green', dx: -20, dt: -20, rx: 12, rt: 17 }],
+      ponds: [],
       creeks: [],
       wind: { speed: 5, dir: 110 },
       trees: { count: 255, cypress: 0.55, seed: 55, minD: 7.5, nearProb: 0.62, tMin: -34, tMax: 456, xMin: -96, xMax: 104 },
@@ -165,7 +165,7 @@
         { from: 'green', dx: -15, dt: -5, rx: 8, rt: 10 },
         { from: 'green', dx: 15, dt: 3, rx: 8, rt: 10 }
       ],
-      ponds: [{ t: 296, from: 'cx', dx: 41, dt: 0, rx: 12, rt: 20 }],
+      ponds: [],
       creeks: [{ t: 488, w: 4.4, amp: 5, freq: 0.055, phase: 1.2 }],
       wind: { speed: 7, dir: 55 },
       trees: { count: 140, cypress: 0.36, seed: 77, minD: 8.5, nearProb: 0.5, tMin: -34, tMax: 612, xMin: -84, xMax: 98 },
@@ -194,7 +194,7 @@
     },
     {
       id: 9, name: 'Homeward', par: 5, yards: 530,
-      blurb: 'A sweeping finale to the lighthouse. The burn and a guarding pond stand between you and the clubhouse.',
+      blurb: 'A sweeping finale to the lighthouse. The burn stands between you and the clubhouse.',
       teeH: 3.7, greenH: 2.3, undulation: 1.1,
       knots: [[-140, 0], [-40, 0], [0, 0], [100, 4], [210, -6], [300, -22], [400, -34], [470, -44], [530, -50], [660, -52]],
       green: { dx: 0, dt: 0, rx: 13, rt: 12, pinDx: 1.2, pinDt: 1.0, tiltX: 0.012, tiltT: 0.008 },
@@ -203,7 +203,7 @@
         { t: 235, from: 'cx', dx: 24, dt: 0, rx: 9, rt: 15 },
         { from: 'green', dx: -16, dt: -2, rx: 8.5, rt: 10 }
       ],
-      ponds: [{ from: 'green', dx: 24, dt: -8, rx: 13, rt: 22 }],
+      ponds: [],
       creeks: [{ t: 436, w: 4.6, amp: 5, freq: 0.06, phase: 2.2 }],
       wind: { speed: 5, dir: 30 },
       trees: { count: 170, cypress: 0.4, seed: 99, minD: 8.5, nearProb: 0.55, tMin: -34, tMax: 620, xMin: -100, xMax: 98 },

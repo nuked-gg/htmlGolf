@@ -162,7 +162,7 @@
 
   function makeBlurb(def, shape, side, features) {
     const tw = (s) => s > 0 ? 'right' : 'left';
-    const hasWater = features.ponds || features.creeks;
+    const hasWater = features.creeks;
     if (shape === 'island') {
       const islShape = def.island && def.island.shape;
       if (islShape === 's-shape') return 'The signature hole. One clean strike over the bay to an S-shaped island green that snakes back into the sea.';
@@ -281,7 +281,6 @@
 
     /* Hazard stores: absolute-space copies for collision tests, def-space for course.js */
     const absCreeks = [], defCreeks = [];
-    const ponds = [], defPonds = [];
     const bunkers = [], defBunkers = [];
 
     /* Creeks — a diagonal-ish burn across the fairway short of the green */
@@ -297,69 +296,6 @@
       }
     }
 
-    const pondFits = (p) => {
-      if (Math.abs(p.x) + p.rx > 82) return false;
-      if (p.t - p.rt < 74) return false;
-      if (p.t + p.rt > L + 34) return false;
-      if (Math.pow(p.x / (5.2 + p.rx + 4), 2) + Math.pow(p.t / (8.5 + p.rt + 4), 2) < 1) return false;
-      const dx = p.x - gx, dt = p.t - gt;
-      if (Math.pow(dx / (p.rx + rx + 4), 2) + Math.pow(dt / (p.rt + rt + 4), 2) < 1) return false;
-      for (const c of absCreeks) if (Math.abs(p.t - c.t) < p.rt + c.amp + c.hw + 10) return false;
-      for (const q of ponds) if (Math.pow((p.x - q.x) / (p.rx + q.rx + 4.5), 2) + Math.pow((p.t - q.t) / (p.rt + q.rt + 4.5), 2) < 1) return false;
-      if (island) {
-        // Island ponds are never generated today; keep any future ones well inside solid land.
-        for (let k = 0; k < 8; k++) {
-          const a = k / 8 * TAU;
-          if (islandFieldAt(p.x + Math.cos(a) * p.rx, p.t + Math.sin(a) * p.rt) > 0.88) return false;
-        }
-      }
-      return true;
-    };
-    const pushPond = (p, greenRel) => {
-      const b = { x: p.x, t: p.t, rx: r2(p.rx), rt: r2(p.rt) };
-      if (greenRel) {
-        defPonds.push({ from: 'green', dx: r2(b.x - gx), dt: r2(b.t - gt), rx: b.rx, rt: b.rt });
-        b.x = gx + r2(b.x - gx); b.t = gt + r2(b.t - gt);
-      } else {
-        const tr = r1(b.t), dx = r2(b.x - centerAt(tr));
-        defPonds.push({ t: tr, dx, rx: b.rx, rt: b.rt });
-        b.t = tr; b.x = centerAt(tr) + dx;
-      }
-      ponds.push(b);
-    };
-
-    if (!islandShape && par === 3) {
-      /* A front carry pond on roughly half of the non-island short holes */
-      if (rng() < 0.5) {
-        for (let k = 0; k < 5; k++) {
-          const p = { rx: rand(rng, 11.5, 16.5), rt: rand(rng, 7.5, 10.5) };
-          p.x = gx + side * rand(rng, -4, 4);
-          p.t = gt - rt - p.rt - rand(rng, 6, 11);
-          if (pondFits(p)) { pushPond(p, true); break; }
-        }
-      }
-    } else if (!islandShape) {
-      if (rng() < 0.64) {
-        for (let k = 0; k < 6; k++) {
-          const sp = k < 2 ? (k === 0 ? side : -side) : (rng() < 0.5 ? -1 : 1);
-          const p = { rx: rand(rng, 8.5, 12.8), rt: rand(rng, 12, 16.5) };
-          p.x = gx + sp * (rx + p.rx + rand(rng, 2.5, 6.5));
-          p.t = gt + rand(rng, -9, 2) - p.rt * 0.18;
-          if (pondFits(p)) { pushPond(p, true); break; }
-        }
-      }
-      if (rng() < (par === 5 ? 0.40 : 0.24)) {
-        for (let k = 0; k < 8; k++) {
-          const t = L * (par === 5 ? rand(rng, 0.38, 0.58) : rand(rng, 0.44, 0.62));
-          const half = fwHalfLocal(t), sp = rng() < 0.5 ? -1 : 1;
-          const p = { rx: rand(rng, 8, 11.5), rt: rand(rng, 12, 16.5) };
-          p.x = centerAt(t) + sp * (half * rand(rng, 0.58, 0.88) + p.rx * 0.62);
-          p.t = t;
-          if (pondFits(p)) { pushPond(p, false); break; }
-        }
-      }
-    }
-
     /* Bunkers */
     const bunkerFits = (b, greenRel) => {
       if (Math.abs(b.x) + b.rx > 82) return false;
@@ -368,7 +304,6 @@
         const dx = b.x - gx, dt = b.t - gt;
         if (Math.pow(dx / (rx + b.rx + 3.5), 2) + Math.pow(dt / (rt + b.rt + 3.5), 2) < 1) return false;
       }
-      for (const p of ponds) if (Math.pow((b.x - p.x) / (b.rx + p.rx + 3.5), 2) + Math.pow((b.t - p.t) / (b.rt + p.rt + 3.5), 2) < 1) return false;
       for (const c of absCreeks) if (Math.abs(b.t - c.t) < b.rt + c.amp + c.hw + 6) return false;
       for (const q of bunkers) if (Math.pow((b.x - q.x) / (b.rx + q.rx + 2.6), 2) + Math.pow((b.t - q.t) / (b.rt + q.rt + 2.6), 2) < 1) return false;
       if (island) {
@@ -501,12 +436,6 @@
         const greenDxCheck = (fieldX - gx) / (rx + fieldRx + 4);
         const greenDtCheck = (fieldT - gt) / (rt + fieldRt + 4);
         if (greenDxCheck * greenDxCheck + greenDtCheck * greenDtCheck < 1) continue;
-        const overlapsPond = ponds.some((pond) => {
-          const dx = (fieldX - pond.x) / (pond.rx + fieldRx + 3);
-          const dt = (fieldT - pond.t) / (pond.rt + fieldRt + 3);
-          return dx * dx + dt * dt < 1;
-        });
-        if (overlapsPond) continue;
         const overlapsCreek = absCreeks.some((creek) => Math.abs(fieldT - creek.t) < fieldRt + creek.amp + creek.hw + 4);
         if (overlapsCreek) continue;
         const overlapsBunker = bunkers.some((bunker) => {
@@ -540,7 +469,7 @@
       id: index + 1, name, par, yards: L, blurb: '',
       teeH, greenH, undulation,
       knots, green, fwStart, fwKnots,
-      bunkers: defBunkers, ponds: defPonds, creeks: defCreeks,
+      bunkers: defBunkers, ponds: [], creeks: defCreeks,
       wind, trees, grass,
       rocks: rng() < 0.76, flowers, coast
     };
@@ -549,7 +478,7 @@
     if (lighthouse) def.lighthouse = lighthouse;
     if (flowerField) def.flowerField = flowerField;
     def.shape = shape;
-    def.blurb = makeBlurb(def, shape, side, { ponds: ponds.length > 0, creeks: defCreeks.length > 0, bunkers: bunkers.length > 0 });
+    def.blurb = makeBlurb(def, shape, side, { creeks: defCreeks.length > 0, bunkers: defBunkers.length > 0 });
     return def;
   }
 

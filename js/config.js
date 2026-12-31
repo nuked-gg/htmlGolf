@@ -129,8 +129,9 @@
     MAX_SHOT_DURATION_SECONDS: 15.5,
     // Cooldown after hitting a tree before another tree hit can trigger (seconds)
     TREE_HIT_COOLDOWN_SECONDS: 0.5,
-    // Flagpole collision: horizontal radius of the pole (yards) and its height above the pin
+    // Flagpole collision: horizontal radius, lower no-collision clearance above the cup, and top height (yards)
     FLAGPOLE_RADIUS_YARDS: 0.16,
+    FLAGPOLE_COLLISION_MIN_HEIGHT_YARDS: 0.9,
     FLAGPOLE_HEIGHT_YARDS: 3.0,
     // Real 3D cup dimensions (yards) — slightly wider than the ball so it can drop in cleanly
     CUP_RADIUS_YARDS: 0.34,
@@ -309,7 +310,7 @@
     // Ambient bird count (gulls + higher soaring birds)
     GULL_COUNT: 9,
     SOARING_BIRD_COUNT: 5,
-    // Ambient insects drifting over flower fields, ponds, and rough
+    // Ambient insects drifting over flower fields and rough
     INSECT_COUNT: 42
   };
 
