@@ -140,16 +140,20 @@
     // Cooldown after hitting a tree before another tree hit can trigger (seconds)
     TREE_HIT_COOLDOWN_SECONDS: 0.5,
     // Flagpole collision: horizontal radius, lower no-collision clearance above the cup, and top height (yards)
-    FLAGPOLE_RADIUS_YARDS: 0.16,
+    FLAGPOLE_RADIUS_YARDS: 0.14,
     FLAGPOLE_COLLISION_MIN_HEIGHT_YARDS: 0.9,
-    FLAGPOLE_HEIGHT_YARDS: 3.0,
-    // Real 3D cup dimensions (yards) — slightly wider than the ball so it can drop in cleanly
-    CUP_RADIUS_YARDS: 0.34,
-    CUP_DEPTH_YARDS: 0.68,
+    // Visible flagpole height above the green (yards, range: 2.5–4.5)
+    FLAGPOLE_HEIGHT_YARDS: 3.4,
+    // Flagpole shaft thickness: bottom diameter in yards (range: 0.04–0.20); the top tapers to 80% of this
+    FLAGPOLE_THICKNESS_YARDS: 0.075,
+    // Real 3D cup dimensions (yards) — the opening radius is variable and still wider than the ball
+    CUP_RADIUS_YARDS: 0.26,
+    // Cup depth (yards, range: 0.35–0.7). Kept fairly shallow so the bottom stays visible from above.
+    CUP_DEPTH_YARDS: 0.5,
     // Cup capture radii (yards) and maximum capture speeds (yards/s)
-    CUP_CAPTURE_RADIUS_YARDS: 0.34,
+    CUP_CAPTURE_RADIUS_YARDS: 0.26,
     CUP_CAPTURE_MAX_SPEED: 6.4,
-    CUP_DEAD_CENTER_RADIUS_YARDS: 0.22,
+    CUP_DEAD_CENTER_RADIUS_YARDS: 0.17,
     CUP_DEAD_CENTER_MAX_SPEED: 10.5,
     // Surface response: roll friction, bounce restitution, tangential retention, launch multiplier
     SURFACES: {
@@ -353,6 +357,11 @@
     GRASS_SWAY_FULL_WIND_MPH: 9,
     // Flag cloth colors; each hole picks one of these at random (hex numbers)
     FLAG_COLORS_HEX: [0xef7f5d, 0xf0b64a, 0x4f9d69, 0x3f86c6, 0x8a6fc7, 0xd95f8a, 0x2f9e9a, 0xe8604c],
+    // Flag cloth width and height (yards, range: 0.6–1.8 wide, 0.3–0.9 tall)
+    FLAG_WIDTH_YARDS: 1.18,
+    FLAG_HEIGHT_YARDS: 0.62,
+    // Gap between the top of the pole and the top edge of the flag (yards, range: 0–0.3)
+    FLAG_TOP_GAP_YARDS: 0.06,
     // Very light tree sway angle at gentle wind (radians, range: 0–0.05)
     TREE_SWAY_RADIANS: 0.016,
     // Tree sway bob speed (radians per second, range: 0.4–2.0)

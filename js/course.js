@@ -1124,19 +1124,20 @@
     cupWall.renderOrder = 3;
     pinGroup.add(cupWall);
 
-    // White plastic inner liner band (just below the turf edge, like a real golf cup)
-    const linerHeight = cupDepth * 0.68;
+    // White plastic lip liner just below the turf edge (like a real golf cup), leaving the
+    // dark wall and the cream floor below it clearly visible.
+    const linerHeight = cupDepth * 0.32;
     const cupLinerGeo = new T.CylinderGeometry(cupRadius - 0.004, cupRadius - 0.004, linerHeight, 36, 1, true);
-    const cupLinerMat = new T.MeshStandardMaterial({ color: 0xeae5d8, roughness: 0.65, metalness: 0.05, side: T.BackSide });
+    const cupLinerMat = new T.MeshStandardMaterial({ color: 0xf1ecdf, roughness: 0.65, metalness: 0.05, side: T.BackSide });
     const cupLiner = new T.Mesh(cupLinerGeo, cupLinerMat);
-    cupLiner.position.y = 0.02 - cupDepth + linerHeight * 0.5;
+    cupLiner.position.y = 0.02 - linerHeight * 0.5 - 0.002;
     cupLiner.receiveShadow = true;
     cupLiner.renderOrder = 3;
     pinGroup.add(cupLiner);
 
-    // Solid bottom disk at the floor of the 3D cup
+    // Solid, clearly visible cream floor at the bottom of the 3D cup (not a black void)
     const cupBottomGeo = new T.CircleGeometry(cupRadius, 36);
-    const cupBottomMat = new T.MeshStandardMaterial({ color: 0x0e1310, roughness: 0.98, metalness: 0.0 });
+    const cupBottomMat = new T.MeshStandardMaterial({ color: 0xe8e2d2, roughness: 0.8, metalness: 0.0 });
     const cupBottom = new T.Mesh(cupBottomGeo, cupBottomMat);
     cupBottom.rotation.x = -Math.PI / 2;
     cupBottom.position.y = 0.02 - cupDepth;
@@ -1144,8 +1145,18 @@
     cupBottom.renderOrder = 3;
     pinGroup.add(cupBottom);
 
+    // Thin bevel ring at the lip marks where the floor meets the wall so the bottom reads clearly.
+    const cupBottomRimGeo = new T.RingGeometry(cupRadius * 0.86, cupRadius, 36);
+    const cupBottomRimMat = new T.MeshStandardMaterial({ color: 0x857c68, roughness: 0.9, metalness: 0.0 });
+    const cupBottomRim = new T.Mesh(cupBottomRimGeo, cupBottomRimMat);
+    cupBottomRim.rotation.x = -Math.PI / 2;
+    cupBottomRim.position.y = 0.02 - cupDepth + 0.002;
+    cupBottomRim.receiveShadow = true;
+    cupBottomRim.renderOrder = 3;
+    pinGroup.add(cupBottomRim);
+
     // Crisp rim bevel framing the opening
-    const cupRingGeo = new T.RingGeometry(cupRadius, cupRadius + 0.055, 36);
+    const cupRingGeo = new T.RingGeometry(cupRadius, cupRadius + 0.045, 36);
     const cupRingMat = new T.MeshStandardMaterial({ color: 0xf7f1df, roughness: 0.72, metalness: 0.0 });
     const cupRing = new T.Mesh(cupRingGeo, cupRingMat);
     cupRing.rotation.x = -Math.PI / 2;
@@ -1154,34 +1165,43 @@
     cupRing.renderOrder = 3;
     pinGroup.add(cupRing);
 
-    // Solid white pole and solid black finial stay pure flat colors in day and night light.
-    const poleMat = new T.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
-    const poleHeight = 2.85 + cupDepth;
-    const pole = new T.Mesh(new T.CylinderGeometry(0.055, 0.07, poleHeight, 8), poleMat);
-    pole.position.y = (0.02 - cupDepth) + poleHeight * 0.5;
+    // White pole is a normal lit material, so sun and moonlight shade it like the flag cloth.
+    const poleMat = new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5, metalness: 0.0 });
+    const poleTopY = PHYSICS_SETTINGS.FLAGPOLE_HEIGHT_YARDS;
+    const poleBaseY = 0.02 - cupDepth;
+    const poleHeight = poleTopY - poleBaseY;
+    const poleBaseRadius = PHYSICS_SETTINGS.FLAGPOLE_THICKNESS_YARDS * 0.5;
+    const poleTopRadius = poleBaseRadius * 0.8;
+    const poleGeo = new T.CylinderGeometry(poleTopRadius, poleBaseRadius, poleHeight, 10);
+    const pole = new T.Mesh(poleGeo, poleMat);
+    pole.position.y = poleBaseY + poleHeight * 0.5;
     pole.castShadow = true;
     pole.renderOrder = 4;
     pinGroup.add(pole);
-    const finial = new T.Mesh(new T.SphereGeometry(0.11, 10, 8), new T.MeshBasicMaterial({ color: 0x000000, toneMapped: false })); finial.position.y = 2.93; pinGroup.add(finial);
     const flagTex = window.GolfTextures.get('flag');
-    const flagGeo = new T.PlaneGeometry(1.18, 0.62, 12, 4); flagGeo.translate(0.59, 0, 0);
+    const flagW = ENVIRONMENT_DETAIL_SETTINGS.FLAG_WIDTH_YARDS;
+    const flagH = ENVIRONMENT_DETAIL_SETTINGS.FLAG_HEIGHT_YARDS;
+    const flagGeo = new T.PlaneGeometry(flagW, flagH, 12, 4); flagGeo.translate(flagW * 0.5, 0, 0);
     // The flag PNG is a white cloth texture; tinting it with a per-hole color randomizes each flag.
     const flagColors = ENVIRONMENT_DETAIL_SETTINGS.FLAG_COLORS_HEX;
     const flagColorHex = flagColors[Math.floor(Math.random() * flagColors.length) % flagColors.length];
     const flagMat = new T.MeshStandardMaterial({ map: flagTex, color: flagColorHex, side: T.DoubleSide, roughness: 0.82 });
-    const flagPivot = new T.Group(); flagPivot.position.y = 2.56; pinGroup.add(flagPivot);
+    const flagPivot = new T.Group();
+    // Hang the flag just below the pole tip so it always stays at the top when the pole height changes.
+    flagPivot.position.y = poleTopY - flagH * 0.5 - ENVIRONMENT_DETAIL_SETTINGS.FLAG_TOP_GAP_YARDS;
+    pinGroup.add(flagPivot);
     const flag = new T.Mesh(flagGeo, flagMat); flag.castShadow = true; flagPivot.add(flag);
     const flagDir = Math.atan2(-hole.wind.z, hole.wind.x) || 0;
     flagPivot.rotation.y = wind.speed < 0.6 ? 0.45 : flagDir;
     const flagBase = flagGeo.attributes.position.array.slice();
     group.add(pinGroup);
     const flagCss = '#' + flagColorHex.toString(16).padStart(6, '0');
-    hole.flag = { pivot: flagPivot, mesh: flag, geo: flagGeo, base: flagBase, color: flagColorHex, css: flagCss };
+    hole.flag = { pivot: flagPivot, mesh: flag, geo: flagGeo, base: flagBase, width: flagW, color: flagColorHex, css: flagCss };
     // flagTex and the terrain normal map are shared asset textures — never disposed per hole
     hole.disposables.push(
       cupMaskGeo, cupMaskMat, cupWallGeo, cupWallMat, cupLinerGeo, cupLinerMat,
-      cupBottomGeo, cupBottomMat, cupRingGeo, cupRingMat,
-      pole.geometry, poleMat, finial.geometry, finial.material, flagGeo, flagMat
+      cupBottomGeo, cupBottomMat, cupBottomRimGeo, cupBottomRimMat, cupRingGeo, cupRingMat,
+      poleGeo, poleMat, flagGeo, flagMat
     );
 
     /* ───────── Lighthouse ───────── */
@@ -1430,7 +1450,7 @@
       const fp = hole.flag.geo.attributes.position, base = hole.flag.base;
       for (let i = 0; i < fp.count; i++) {
         const x = base[i * 3], y = base[i * 3 + 1];
-        const k = x / 1.18;
+        const k = x / hole.flag.width;
         fp.setZ(i, (Math.sin(x * 5.2 - time * 6.4 + y * 1.4) * 0.115 + Math.sin(x * 2.4 - time * 3.1) * 0.045) * k);
         fp.setY(i, y + Math.sin(x * 3.3 - time * 4.6) * 0.04 * k);
       }
