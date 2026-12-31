@@ -435,10 +435,7 @@
     const angle = Math.atan2(rt, forward);
     dom.windArrow.style.transform = 'rotate(' + (angle * 180 / Math.PI).toFixed(1) + 'deg)';
     dom.windSpeed.textContent = Math.round(h.wind.speed) + ' mph';
-    let desc;
-    if (Math.abs(forward) > Math.abs(rt) * 1.25) desc = forward > 0.3 ? 'Helping' : (forward < -0.3 ? 'In your face' : 'Still');
-    else desc = rt > 0 ? 'L → R' : 'R → L';
-    dom.windDesc.textContent = desc;
+    dom.windDesc.textContent = '';
   }
   function updateClubHud() {
     const club = currentClub();
@@ -1798,8 +1795,7 @@
       '<button data-action="guide" data-tab="features"><strong>how to play</strong><span class="ml-arrow">→</span></button>' +
       '<button data-action="restart"><strong>Restart round</strong><span class="ml-arrow">→</span></button>' +
       '<button data-action="quit"><strong>Quit to title</strong><span class="ml-arrow">→</span></button>' +
-      '</div>' +
-      '<div class="menu-keys"><span><kbd>Mouse</kbd> aim</span><span><kbd>A</kbd><kbd>D</kbd> fine aim</span><span><kbd>Scroll</kbd> zoom</span><span><kbd>Q</kbd><kbd>E</kbd> change club</span><span><kbd>Space</kbd> hold to charge</span><span><kbd>M</kbd> sound</span><span><kbd>Esc</kbd> pause</span></div>'
+      '</div>'
     );
   }
   function openPause() {
