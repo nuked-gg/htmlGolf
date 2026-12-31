@@ -1,5 +1,4 @@
 # a golf game
-- human made assets and ui code
 - html demo of a future swift project for the app store
 - therapeutic focused golf game
 ---
