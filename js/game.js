@@ -14,7 +14,7 @@
   } = window.GolfConfig;
   const { HOLES, CLUBS, clamp, lerp, smoothstep, TAU, mulberry32, setCourse } = window.GolfData;
   const C = window.GolfCourse;
-  const { SUN_DIR, FOG_COLOR, SEA_LEVEL, BALL_R } = C;
+  const { SUN_DIR, MOON_DIR, FOG_COLOR, NIGHT_SKY_COLOR, SEA_LEVEL, BALL_R } = C;
   const $ = (id) => document.getElementById(id);
   const clamp01 = (v) => Math.max(0, Math.min(1, v));
   const damp = (cur, target, rate, dt) => target + (cur - target) * Math.exp(-rate * dt);
@@ -130,13 +130,25 @@
 
     G.hemi = new T.HemisphereLight(0xd4ebff, 0x55613a, 1.12); G.scene.add(G.hemi);
     G.sun = new T.DirectionalLight(0xffdfb2, 2.35);
-    G.nightHemi = new T.HemisphereLight(0x3f5f8f, 0x101a24, 0.9);
-    G.nightSun = new T.DirectionalLight(0x9fc0ff, 1.15);
-    G.nightMoon = new T.DirectionalLight(0xbcd0ff, 1.4);
+    G.nightHemi = new T.HemisphereLight(0x24344c, 0x12181c, 0);
+    G.nightSun = new T.DirectionalLight(0x9fc0ff, 0);
+    G.nightMoon = new T.DirectionalLight(0xbcd0ff, 0);
     G.scene.add(G.nightHemi, G.nightSun, G.nightMoon);
     G.nightSun.target.position.set(0, 20, -60); G.nightMoon.target.position.set(40, 40, -140);
     G.scene.add(G.nightSun.target, G.nightMoon.target);
     G.nightAmount = 0; G.nightTarget = 0;
+    G.sunDayColor = new T.Color(0xffdfb2);
+    G.moonColor = new T.Color(COURSE_SETTINGS.MOON_LIGHT_COLOR_HEX);
+    G.hemiDaySky = new T.Color(0xd4ebff);
+    G.hemiDayGround = new T.Color(0x55613a);
+    G.hemiNightSky = new T.Color(0x2a3d5c);
+    G.hemiNightGround = new T.Color(0x12181c);
+    G.fogDayColor = FOG_COLOR.clone();
+    G.fogNightColor = NIGHT_SKY_COLOR.clone();
+    G.fillDayColor = new T.Color(0x8dc7e8);
+    G.fillNightColor = new T.Color(0x1a2740);
+    G.lightDir = new T.Vector3();
+    // One shadow-casting light. At night it becomes the moon instead of turning off.
     G.sun.castShadow = true; G.sun.shadow.mapSize.set(CAMERA_SETTINGS.SHADOW_MAP_SIZE_PX, CAMERA_SETTINGS.SHADOW_MAP_SIZE_PX);
     G.sun.shadow.camera.left = -72; G.sun.shadow.camera.right = 72; G.sun.shadow.camera.top = 72; G.sun.shadow.camera.bottom = -72;
     G.sun.shadow.camera.near = 20; G.sun.shadow.camera.far = 420;
@@ -384,8 +396,10 @@
       const isl = h.island;
       ell(0, (isl.teeBack + isl.gapStart) / 2, (isl.teeRight - isl.teeLeft) / 2, (isl.gapStart - isl.teeBack) / 2 + 20, SOLID_COLOR_PALETTE.ROUGH);
       ell(0, (isl.teeBack + isl.gapStart) / 2, (isl.teeRight - isl.teeLeft) / 2 - 7, (isl.gapStart - isl.teeBack) / 2 + 11, SOLID_COLOR_PALETTE.FAIRWAY_FRINGE);
-      ell(h.gx, h.gt, isl.rx, isl.rt, SOLID_COLOR_PALETTE.ROUGH);
-      ell(h.gx, h.gt, isl.rx - 4, isl.rt - 4, SOLID_COLOR_PALETTE.FAIRWAY_FRINGE);
+      // Draw every island lobe so oval, S, L and kidney shorelines match the 3D terrain.
+      const lobes = (isl.lobes && isl.lobes.length) ? isl.lobes : [{ dx: 0, dt: 0, rx: isl.rx, rt: isl.rt }];
+      lobes.forEach((lb) => ell(h.gx + lb.dx, h.gt + lb.dt, lb.rx, lb.rt, SOLID_COLOR_PALETTE.ROUGH));
+      lobes.forEach((lb) => ell(h.gx + lb.dx, h.gt + lb.dt, Math.max(2, lb.rx - 4), Math.max(2, lb.rt - 4), SOLID_COLOR_PALETTE.FAIRWAY_FRINGE));
     } else {
       ctx.fillStyle = SOLID_COLOR_PALETTE.ROUGH; ctx.fillRect(0, 0, W, H);
     }
@@ -935,7 +949,7 @@
   }
   function placeBall(x, t) {
     const h = G.hole, b = G.ball; const gy = h.heightAt(x, t);
-    b.pos.set(x, gy + BALL_R, -t); b.vel.set(0, 0, 0); b.airborne = false; b.moving = false;
+    b.pos.set(x, gy + BALL_R, -t); b.vel.set(0, 0, 0); b.airborne = false; b.moving = false; b.fallingInCup = false;
     b.mesh.scale.setScalar(1); b.mesh.position.copy(b.pos); b.mesh.visible = true; b.blob.visible = true;
     b.trail.visible = false; b.trailPts = []; b.trailDirty = true; b.trailTimer = 0;
   }
@@ -986,13 +1000,20 @@
     const n = G.nightAmount;
     if (G.hole && G.hole.setNight) G.hole.setNight(n);
     if (G.sky && G.sky.setNight) G.sky.setNight(n, NIGHT_RATE, dt);
-    if (G.renderer) G.renderer.toneMappingExposure = 1.05 + (0.72 - 1.05) * n;
-    G.hemi.intensity = damp(G.hemi.intensity, 1.12 - 0.42 * n, NIGHT_RATE, dt);
-    G.nightHemi.intensity = 0.85 * n;
-    G.sun.intensity = damp(G.sun.intensity, 2.35 - 2.35 * n, NIGHT_RATE, dt);
-    G.nightSun.intensity = 1.25 * n;
-    G.nightMoon.intensity = 1.5 * n;
-    G.scene.fog.color.setHex(0x0a1420).lerp(new T.Color(0x9fb3c8), 1 - n);
+    if (G.renderer) G.renderer.toneMappingExposure = 1.05 + (0.82 - 1.05) * n;
+    // Hemisphere fill stays on inside the shadow so moonlight shadows look pale, not black.
+    G.hemi.intensity = damp(G.hemi.intensity, 1.12 + (COURSE_SETTINGS.MOON_SHADOW_FILL - 1.12) * n, NIGHT_RATE, dt);
+    G.hemi.color.copy(G.hemiDaySky).lerp(G.hemiNightSky, n);
+    G.hemi.groundColor.copy(G.hemiDayGround).lerp(G.hemiNightGround, n);
+    G.nightHemi.intensity = 0.22 * n;
+    G.sun.color.copy(G.sunDayColor).lerp(G.moonColor, n);
+    G.sun.intensity = damp(G.sun.intensity, 2.35 + (COURSE_SETTINGS.MOON_LIGHT_INTENSITY - 2.35) * n, NIGHT_RATE, dt);
+    // These no longer stand in for the sun. The shadow light above is the moonlight.
+    G.nightSun.intensity = 0;
+    G.nightMoon.intensity = 0;
+    G.fill.intensity = damp(G.fill.intensity, 0.38 * (1 - n) + 0.08 * n, NIGHT_RATE, dt);
+    G.fill.color.copy(G.fillDayColor).lerp(G.fillNightColor, n);
+    G.scene.fog.color.copy(G.fogDayColor).lerp(G.fogNightColor, n);
     G.scene.fog.near = damp(G.scene.fog.near, 230 - 90 * n, NIGHT_RATE, dt);
     G.scene.fog.far = damp(G.scene.fog.far, 1020 - 340 * n, NIGHT_RATE, dt);
     document.body.classList.toggle('is-night', n > 0.5);
@@ -1198,12 +1219,49 @@
     let t = -b.pos.z;
     G.shot.treeCooldown = Math.max(0, G.shot.treeCooldown - dt);
 
-    // Cup capture
+    // Real 3D cup falling physics: once over the opening at capture speed, gravity pulls
+    // the ball down into the recessed cylinder and bounces it gently inside before holing out.
+    const cupRadius = PHYSICS_SETTINGS.CUP_RADIUS_YARDS;
+    const cupDepth = PHYSICS_SETTINGS.CUP_DEPTH_YARDS;
+    const cupFloorY = h.pinY + 0.02 - cupDepth + BALL_R;
     const dxp = b.pos.x - h.pinX, dtp = t - h.pinT, distp = Math.hypot(dxp, dtp);
     const sp3 = Math.hypot(b.vel.x, b.vel.y, b.vel.z);
-    if (b.pos.y < h.pinY + 1.15) {
-      if (distp < PHYSICS_SETTINGS.CUP_CAPTURE_RADIUS_YARDS && sp3 < PHYSICS_SETTINGS.CUP_CAPTURE_MAX_SPEED) { holeOut(); return; }
-      if (distp < PHYSICS_SETTINGS.CUP_DEAD_CENTER_RADIUS_YARDS && sp3 < PHYSICS_SETTINGS.CUP_DEAD_CENTER_MAX_SPEED) { holeOut(); return; }
+    if (!b.fallingInCup && b.pos.y < h.pinY + 1.15) {
+      const slowEdgeCapture = distp < cupRadius && sp3 < PHYSICS_SETTINGS.CUP_CAPTURE_MAX_SPEED;
+      const deadCenterCapture = distp < PHYSICS_SETTINGS.CUP_DEAD_CENTER_RADIUS_YARDS && sp3 < PHYSICS_SETTINGS.CUP_DEAD_CENTER_MAX_SPEED;
+      if (slowEdgeCapture || deadCenterCapture) {
+        b.fallingInCup = true;
+        b.airborne = true;
+        // Slow the horizontal carry slightly as the ball drops over the lip
+        b.vel.x *= 0.42;
+        b.vel.z *= 0.42;
+      }
+    }
+    if (b.fallingInCup) {
+      b.vel.y -= GRAV * dt;
+      b.pos.x += b.vel.x * dt;
+      b.pos.y += b.vel.y * dt;
+      b.pos.z += b.vel.z * dt;
+      const curDx = b.pos.x - h.pinX, curDt = (-b.pos.z) - h.pinT;
+      const curDist = Math.hypot(curDx, curDt);
+      const maxInnerR = Math.max(0.05, cupRadius - BALL_R * 0.72);
+      if (curDist > maxInnerR && curDist > 0.001) {
+        const nx = curDx / curDist, nt = curDt / curDist;
+        b.pos.x = h.pinX + nx * maxInnerR;
+        b.pos.z = -(h.pinT + nt * maxInnerR);
+        const vn = b.vel.x * nx - b.vel.z * nt;
+        if (vn > 0) {
+          b.vel.x -= 1.35 * vn * nx;
+          b.vel.z += 1.35 * vn * nt;
+        }
+        b.vel.x *= 0.55;
+        b.vel.z *= 0.55;
+      }
+      if (b.pos.y <= cupFloorY) {
+        b.pos.y = cupFloorY;
+        holeOut();
+      }
+      return;
     }
 
     // Flagpole: a thin vertical cylinder at the pin. If the ball overlaps the pole's footprint
@@ -1390,9 +1448,10 @@
   function holeOut() {
     if (G.state !== 'flight') return;
     const h = G.hole, b = G.ball;
-    b.moving = false; b.airborne = false; b.vel.set(0, 0, 0);
+    const cupFloorY = h.pinY + 0.02 - PHYSICS_SETTINGS.CUP_DEPTH_YARDS + BALL_R;
+    b.moving = false; b.airborne = false; b.fallingInCup = false; b.vel.set(0, 0, 0);
     G.state = 'holed'; G.stateTime = 0; G.holedTimer = 0; G.holedAnim = 0;
-    b.pos.set(h.pinX, h.pinY, -h.pinT); b.mesh.position.copy(b.pos); b.blob.visible = false; b.trail.visible = false;
+    b.pos.set(h.pinX + 0.1, cupFloorY, -h.pinT); b.mesh.position.copy(b.pos); b.mesh.visible = true; b.blob.visible = false; b.trail.visible = false;
     G.round.scores[G.holeIndex] = G.holeStrokes;
     G.pathPts.push({ x: h.pinX, t: h.pinT });
     updateScoreHud(); updateLieHud(); dom.hudStrokes.textContent = G.holeStrokes;
@@ -1407,10 +1466,11 @@
   function updateHoled(dt) {
     G.holedTimer += dt; G.holedAnim += dt;
     const h = G.hole, b = G.ball;
+    // Keep the ball visibly resting inside the real 3D cup at the bottom
     if (b.mesh.visible) {
-      const sink = clamp01((G.holedTimer - 0.04) / 0.34);
-      b.mesh.position.set(h.pinX, h.pinY + 0.12 - sink * 0.62, -h.pinT); b.mesh.scale.setScalar(1 - sink * 0.42);
-      if (sink >= 1) b.mesh.visible = false;
+      const cupFloorY = h.pinY + 0.02 - PHYSICS_SETTINGS.CUP_DEPTH_YARDS + BALL_R;
+      b.mesh.position.set(b.pos.x, cupFloorY, b.pos.z);
+      b.mesh.scale.setScalar(1);
     }
     // Ease the celebration orbit around the flag: a gentle quarter-turn that keeps slowing as it settles.
     const ta = G.holedAnim;
@@ -1461,7 +1521,11 @@
       const ahead = flying ? G.cam.flyDir : aimDir();
       focus = new T.Vector3(b.pos.x + ahead.x * 15, b.pos.y, b.pos.z + ahead.z * 15);
     } else focus = new T.Vector3(0, 0, -40);
-    G.sun.target.position.copy(focus); G.sun.position.copy(focus).addScaledVector(SUN_DIR, 190);
+    G.sun.target.position.copy(focus);
+    // Swing the shadow from the sun toward the moon so shadows match the disc in the sky.
+    G.lightDir.copy(SUN_DIR).lerp(MOON_DIR, G.nightAmount).normalize();
+    G.sun.position.copy(focus).addScaledVector(G.lightDir, 190);
+    G.sun.shadow.radius = 1 + (COURSE_SETTINGS.MOON_SHADOW_RADIUS - 1) * G.nightAmount;
     G.sun.target.updateMatrixWorld();
   }
 
@@ -1514,7 +1578,7 @@
       '<div><small>This hole</small><strong class="' + scoreClass(d) + '">' + formatRel(d) + '</strong></div><div><small>Round</small><strong class="' + scoreClass(tt.diff) + '">' + formatRel(tt.diff) + '</strong></div></div>' +
       miniCardHTML(G.holeIndex) +
       '<div class="m-actions"><button class="btn btn-primary" data-action="next-hole"><span>Next hole · ' + next.name + '</span><span class="btn-orb" aria-hidden="true">' + ARROW_SVG + '</span></button>' +
-      '<button class="btn btn-line" data-action="guide" data-tab="scorecard">Course guide</button></div>'
+      '<button class="btn btn-line" data-action="guide" data-tab="features">Course guide</button></div>'
     );
   }
   function saveFinal() {
@@ -1543,7 +1607,7 @@
       '<tfoot><tr><td></td><td>Total</td><td>' + tt.par + '</td><td>' + tt.total + '</td><td class="' + scoreClass(diff) + '">' + formatRel(diff) + '</td></tr></tfoot></table>' +
       '<div class="final-note"><b>' + bestLine + '</b>' + (info.isBest ? ' — saved to this device.' : ' — ' + roundDiffLabel(Math.max(0, diff - best.diff)) + ' off the pace.') + '</div>' +
       '<div class="m-actions"><button class="btn btn-primary" data-action="play-again"><span>Play again</span><span class="btn-orb" aria-hidden="true">' + ARROW_SVG + '</span></button>' +
-      '<button class="btn btn-line" data-action="guide" data-tab="scorecard">Course guide</button>' +
+      '<button class="btn btn-line" data-action="guide" data-tab="features">Course guide</button>' +
       '<button class="btn btn-line" data-action="quit">Title screen</button></div>'
     );
   }
@@ -1554,7 +1618,7 @@
       '<span class="m-eyebrow">Paused · Hole ' + String(def.id).padStart(2, '0') + ' of 09</span>' +
       '<div class="menu-list">' +
       '<button data-action="resume"><strong>Resume round</strong><span class="ml-arrow">→</span></button>' +
-      '<button data-action="guide" data-tab="scorecard"><strong>Course guide</strong><span class="ml-arrow">→</span></button>' +
+      '<button data-action="guide" data-tab="features"><strong>Course guide</strong><span class="ml-arrow">→</span></button>' +
       '<button data-action="restart"><strong>Restart round</strong><span class="ml-arrow">→</span></button>' +
       '<button data-action="quit"><strong>Quit to title</strong><span class="ml-arrow">→</span></button>' +
       '</div>' +
@@ -1579,32 +1643,33 @@
     let body = '';
     if (tab === 'how') {
       body = '<div class="how-grid">' +
-        '<div class="how-card"><div class="how-icon">①</div><strong>Read the wind</strong><p>The wind pill always shows the breeze relative to your aim. It pushes the ball in flight — allow for it, especially on the island 3rd and the exposed closing stretch. Every fresh layout bends in different places, so check the map for doglegs, S-bends and burns.</p></div>' +
-        '<div class="how-card"><div class="how-icon">②</div><strong>Take your aim</strong><p>Move the mouse to fine-tune your line around the pin, or hold <kbd>A</kbd> / <kbd>D</kbd>. The dotted arc and ring show where a full swing lands; they turn coral over trouble. Scroll the wheel to zoom the camera in or out from your golfer. Click the hole map to expand it — drag to pan, scroll or pinch to zoom, <kbd>Esc</kbd> to close.</p></div>' +
+        '<div class="how-card"><div class="how-icon">①</div><strong>Read the wind</strong><p>The wind pill always shows the breeze relative to your aim. It pushes the ball in flight — allow for it, especially on the island 3rd and the exposed closing stretch. Every fresh layout bends in different places — and the island 3rd reshapes between oval, S, L and kidney shores — so check the map for doglegs, S-bends and burns.</p></div>' +
+        '<div class="how-card"><div class="how-icon">②</div><strong>Take your aim</strong><p>Move the mouse to fine-tune your line around the pin, or hold <kbd>A</kbd> / <kbd>D</kbd>. The dotted arc and ring show where a full swing lands; they turn coral over trouble. Scroll the wheel to zoom the camera in or out. Click the hole map to expand it — drag to pan, scroll or pinch to zoom, <kbd>Esc</kbd> to close.</p></div>' +
         '<div class="how-card"><div class="how-icon">③</div><strong>Charge the swing</strong><p>Hold click or <kbd>Space</kbd> to fill the power meter, then release. Let go in the gold <em>Pure</em> window (91–100%) for a striped strike. Under 5% is a practice waggle. Once struck, drag the course (or hold <kbd>A</kbd> / <kbd>D</kbd>) to orbit the moving ball.</p></div>' +
         '<div class="how-card"><div class="how-icon">④</div><strong>Pick your club</strong><p><kbd>Q</kbd> / <kbd>E</kbd> or keys <kbd>1</kbd>–<kbd>5</kbd> cycle clubs. On the green the putter is automatic; in sand the wedge digs in and the ball stops fast.</p></div>' +
         '</div>' +
         '<div class="tips-line"><span>✦</span><p><b>Local rules.</b> Water and out of bounds cost one penalty stroke and you drop at the last safe spot. Rough and bunkers take distance off your swing. Fewest strokes over nine holes wins the evening.</p></div>' +
         '<div class="key-row"><kbd>A</kbd><kbd>D</kbd><span style="font-size:.72rem;font-weight:600;opacity:.65;margin-left:4px">aim</span> <kbd>Q</kbd><kbd>E</kbd> <kbd>1</kbd>–<kbd>5</kbd><span style="font-size:.72rem;font-weight:600;opacity:.65;margin-left:4px">clubs</span> <kbd>Space</kbd> / hold mouse<span style="font-size:.72rem;font-weight:600;opacity:.65;margin-left:4px">swing</span> <kbd>Esc</kbd><span style="font-size:.72rem;font-weight:600;opacity:.65;margin-left:4px">pause</span> <kbd>M</kbd><span style="font-size:.72rem;font-weight:600;opacity:.65;margin-left:4px">sound</span></div>';
     } else {
-      let cards = '';
-      HOLES.forEach((h, i) => {
-        const s = G.round.started ? G.round.scores[i] : null;
-        const scoreBit = (s !== null && s !== undefined) ? ' · <b>you made ' + s + '</b>' : '';
-        cards += '<div class="guide-hole"><span class="gh-num">' + h.id + '</span><div><strong>' + h.name + '</strong><small>Par ' + h.par + ' · ' + h.yards + ' yds' + scoreBit + '</small><p>' + h.blurb + '</p></div></div>';
-      });
-      body = '<div class="guide-grid">' + cards + '</div>';
+      body = '<div class="features-grid">' +
+        '<div class="feature-card"><div class="feature-icon">✦</div><strong>Wind</strong><p>The wind pill shows the breeze relative to your aim. It pushes the ball in flight — factor it in, especially on the exposed closing stretch. A headwind costs distance; a tailwind gains it.</p></div>' +
+        '<div class="feature-card"><div class="feature-icon">≈</div><strong>Water &amp; hazards</strong><p>Landing in water or out of bounds costs a one-stroke penalty and you drop at the last safe spot. Bunkers and rough eat distance off your shot. Watch the map for burns, creeks and sentinel bunkers.</p></div>' +
+        '<div class="feature-card"><div class="feature-icon">◎</div><strong>Strokes &amp; scoring</strong><p>Each hole is scored in strokes; fewest over the nine holes wins. Par sets the target per hole, and the scorecard tracks your round. Bogeys, birdies and better are all relative to par.</p></div>' +
+        '<div class="feature-card"><div class="feature-icon">◍</div><strong>Flags, cups &amp; greens</strong><p>Put the ball in the cup to hole out. The flag sticks out of the green and the pin is the target — aim past it on long approaches and let the slope guide you.</p></div>' +
+        '<div class="feature-card"><div class="feature-icon">⤒</div><strong>Clubs &amp; power</strong><p>Pick a club for the distance you need (<kbd>Q</kbd>/<kbd>E</kbd> or keys <kbd>1</kbd>–<kbd>5</kbd>). Charge the power meter and release in the gold Pure window (91–100%) for a cleaner strike.</p></div>' +
+        '<div class="feature-card"><div class="feature-icon">⛭</div><strong>Course guide</strong><p>This screen. Use it to learn the controls, penalties and features any time you pause or from the title screen.</p></div>' +
+        '</div>';
     }
     return '<button class="modal-close" data-action="close-modal" aria-label="Close guide">' + CLOSE_SVG + '</button>' +
       '<span class="m-eyebrow">Solstice Links · Course guide</span>' +
       '<h2>Know the <em>links</em>.</h2>' +
       '<p class="m-sub">Nine freshly drawn holes on the Pebble Coast — two par 5s, five par 4s and two par 3s, laid out in the long light of a summer evening. Layout #' + G.course.code + '.</p>' +
-      '<div class="m-tabs"><button class="m-tab' + (tab !== 'how' ? ' is-active' : '') + '" data-action="guide-tab" data-tab="scorecard">Scorecard</button><button class="m-tab' + (tab === 'how' ? ' is-active' : '') + '" data-action="guide-tab" data-tab="how">How to play</button></div>' +
+      '<div class="m-tabs"><button class="m-tab' + (tab === 'how' ? ' is-active' : '') + '" data-action="guide-tab" data-tab="how">How to play</button><button class="m-tab' + (tab === 'features' ? ' is-active' : '') + '" data-action="guide-tab" data-tab="features">Features</button></div>' +
       '<div style="margin-top:4px">' + body + '</div>';
   }
   function openGuide(tab, returnTo) {
     G.guideReturn = returnTo || null;
-    G.guideTab = tab === 'how' ? 'how' : 'scorecard';
+    G.guideTab = tab === 'how' ? 'how' : 'features';
     showModal('guide', guideHTML(G.guideTab));
     A.ui();
   }
@@ -1654,7 +1719,7 @@
         break;
       }
       case 'guide-tab': {
-        const tab = el.getAttribute('data-tab') === 'how' ? 'how' : 'scorecard';
+        const tab = el.getAttribute('data-tab') === 'how' ? 'how' : 'features';
         G.guideTab = tab; G.guideReturn = G.guideReturn || null;
         dom.modalCard.innerHTML = guideHTML(tab); dom.modalCard.scrollTop = 0;
         // keep the return target safe
@@ -1812,7 +1877,7 @@
     });
 
     dom.btnStart.addEventListener('click', () => { wakeAudio(); startRound(0); });
-    dom.btnGuide.addEventListener('click', () => { wakeAudio(); openGuide('scorecard', null); });
+    dom.btnGuide.addEventListener('click', () => { wakeAudio(); openGuide('features', null); });
     dom.btnMenu.addEventListener('click', () => { wakeAudio(); openPause(); });
     dom.clubPrev.addEventListener('click', () => { wakeAudio(); cycleClub(-1); });
     dom.clubNext.addEventListener('click', () => { wakeAudio(); cycleClub(1); });

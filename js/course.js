@@ -16,7 +16,14 @@
     COURSE_SETTINGS.SUN_DIRECTION.y,
     COURSE_SETTINGS.SUN_DIRECTION.z
   ).normalize();
+  const MOON_DIR = new T.Vector3(
+    COURSE_SETTINGS.MOON_DIRECTION.x,
+    COURSE_SETTINGS.MOON_DIRECTION.y,
+    COURSE_SETTINGS.MOON_DIRECTION.z
+  ).normalize();
   const FOG_COLOR = new T.Color(COURSE_SETTINGS.FOG_COLOR_HEX);
+  const NIGHT_SKY_COLOR = new T.Color(COURSE_SETTINGS.NIGHT_SKY_COLOR_HEX);
+  const NIGHT_ZENITH_COLOR = new T.Color(COURSE_SETTINGS.NIGHT_ZENITH_COLOR_HEX);
   const SEA_LEVEL = COURSE_SETTINGS.SEA_LEVEL_YARDS;
   const BALL_R = PHYSICS_SETTINGS.BALL_RADIUS_YARDS;
   const X_MIN = COURSE_SETTINGS.WORLD_MIN_X_YARDS;
@@ -51,7 +58,9 @@
   const oceanFrag = `
     uniform float uTime;
     uniform vec3 uSunDir;
+    uniform vec3 uMoonDir;
     uniform vec3 uFogColor;
+    uniform vec3 uNightSea;
     uniform float uNight;
     varying vec3 vWorld;
     varying float vViewDist;
@@ -76,16 +85,22 @@
       vec3 deep = vec3(.03, .22, .30);
       vec3 shallow = vec3(.14, .49, .53);
       vec3 col = mix(deep, shallow, clamp(vWave * .65 + .48, 0.0, 1.0));
-      col = mix(col, vec3(.58, .76, .82), fres * .64);
+      float dayAmount = 1.0 - uNight;
+      // Grazing reflection is what paints a bright line on the horizon. Keep it for day only.
+      col = mix(col, vec3(.58, .76, .82), fres * .64 * mix(1.0, 0.1, uNight));
       vec3 R = reflect(-uSunDir, n);
       float sd = max(dot(R, V), 0.0);
-      col += vec3(1.0, .78, .50) * (pow(sd, 110.0) * 1.6 + pow(sd, 620.0) * 2.1);
+      col += vec3(1.0, .78, .50) * (pow(sd, 110.0) * 1.6 + pow(sd, 620.0) * 2.1) * dayAmount;
+      vec3 Rm = reflect(-uMoonDir, n);
+      float md = max(dot(Rm, V), 0.0);
+      // A small cool glint from the moon, not a bright path running into the sea line.
+      col += vec3(.75, .84, 1.0) * (pow(md, 160.0) * 0.35 + pow(md, 520.0) * 0.7) * uNight;
       float foamNoise = 0.09 * sin(vWorld.x * 0.39 + uTime * 1.7) * cos(vWorld.z * 0.29 - uTime * 1.3);
       float crest = smoothstep(.52, .88, vWave + foamNoise);
-      col = mix(col, vec3(.88, .94, .93), crest * .34);
-      col = mix(col, uFogColor, smoothstep(220.0, 1080.0, vViewDist));
-      col = mix(col, vec3(.03, .07, .13), uNight * .85);
-      col += vec3(1.0, .80, .50) * pow(sd, 900.0) * 1.6 * (1.0 - uNight);
+      col = mix(col, vec3(.88, .94, .93), crest * .34 * mix(1.0, 0.16, uNight));
+      vec3 fogCol = mix(uFogColor, uNightSea, uNight);
+      col = mix(col, fogCol, smoothstep(220.0, 1080.0, vViewDist));
+      col = mix(col, uNightSea, uNight);
       gl_FragColor = vec4(col, 1.0);
     }`;
   const skyVert = `
@@ -97,6 +112,10 @@
   const skyFrag = `
     uniform float uTime;
     uniform vec3 uSunDir;
+    uniform vec3 uMoonDir;
+    uniform vec3 uNightHorizon;
+    uniform vec3 uNightZenith;
+    uniform float uMoonBloom;
     uniform float uNight;
     varying vec3 vDir;
     float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -119,38 +138,60 @@
       vec3 zenith = vec3(.19, .43, .68);
       vec3 col = mix(horizon, mid, smoothstep(0.0, 0.26, h));
       col = mix(col, zenith, smoothstep(0.20, 0.78, h));
-      col = mix(col, vec3(.94, .80, .66), pow(sd, 4.0) * .42 * (1.0 - smoothstep(0.0, 0.62, h)));
-      col += vec3(1.0, .86, .62) * smoothstep(.9990, .99975, sd) * 1.35;
-      col += vec3(1.0, .72, .45) * pow(sd, 120.0) * .55;
+      float dayAmount = 1.0 - uNight;
+      // The low sun's wide glow is what used to brighten the sea line. It leaves with the day.
+      col = mix(col, vec3(.94, .80, .66), pow(sd, 4.0) * .42 * (1.0 - smoothstep(0.0, 0.62, h)) * dayAmount);
+      col += vec3(1.0, .86, .62) * smoothstep(.9990, .99975, sd) * 1.35 * dayAmount;
+      col += vec3(1.0, .72, .45) * pow(sd, 120.0) * .55 * dayAmount;
       if (h > 0.0) {
         vec2 uv = d.xz / (h + .22) * .55 + vec2(uTime * .004, 0.0);
         float c = fbm(uv * 1.55 + vec2(3.2, 1.4));
         float c2 = fbm(uv * 3.1 + 11.0);
         float cloud = smoothstep(.50, .72, c) * smoothstep(.006, .11, h) * (1.0 - smoothstep(.48, .82, h));
         vec3 cloudCol = mix(vec3(.98, .87, .80), vec3(1.0, .95, .88), smoothstep(.4, .8, c2));
-        cloudCol = mix(cloudCol, vec3(1.0, .80, .60), pow(sd, 3.0) * .5);
-        col = mix(col, cloudCol, cloud * .72);
+        cloudCol = mix(cloudCol, vec3(1.0, .80, .60), pow(sd, 3.0) * .5 * dayAmount);
+        col = mix(col, cloudCol, cloud * .72 * dayAmount);
       }
       if (h < .0) col = mix(horizon, vec3(.74, .77, .74), smoothstep(0.0, -.22, h));
-      vec3 nightHorizon = vec3(.10, .15, .26);
-      vec3 nightMid = vec3(.05, .09, .18);
-      vec3 nightZenith = vec3(.01, .02, .06);
-      col = mix(col, nightHorizon, smoothstep(-.06, .10, h) * uNight);
-      col = mix(col, nightMid, smoothstep(.02, .40, h) * uNight);
-      col = mix(col, nightZenith, smoothstep(.30, .92, h) * uNight);
-      col += vec3(1.0, .82, .55) * (pow(sd, 4.0) * .16 + pow(sd, 180.0) * .75) * uNight;
-      col += vec3(.62, .72, 1.0) * smoothstep(.86, 1.0, h) * .5 * uNight;
+      // One dark color over the whole dome, horizon included, so it meets the sea.
+      vec3 nightCol = mix(uNightHorizon, uNightZenith, smoothstep(0.08, 0.9, max(h, 0.0)));
+      col = mix(col, nightCol, uNight);
+      float md = max(dot(d, uMoonDir), 0.0);
+      float moonDisc = smoothstep(0.99855, 0.99925, md);
+      // Bloom stays local to the moon. It falls off before it can light the horizon.
+      float moonBloom = pow(md, 72.0) * 0.7 + pow(md, 22.0) * 0.22 + pow(md, 8.0) * 0.045;
+      vec3 moonCol = vec3(0.86, 0.91, 1.0);
+      col += moonCol * moonDisc * 1.35 * uNight;
+      col += moonCol * moonBloom * uMoonBloom * uNight;
+      vec2 starCell = floor(d.xy * 210.0 + d.z * 140.0);
+      float star = step(0.9972, hash(starCell)) * smoothstep(0.18, 0.4, h);
+      col += vec3(0.72, 0.8, 1.0) * star * 0.28 * uNight;
       gl_FragColor = vec4(col, 1.0);
     }`;
 
   function createOceanMaterial() {
     return new T.ShaderMaterial({
-      uniforms: { uTime: { value: 0 }, uSunDir: { value: SUN_DIR.clone() }, uFogColor: { value: FOG_COLOR.clone() }, uNight: { value: 0 } },
+      uniforms: {
+        uTime: { value: 0 },
+        uSunDir: { value: SUN_DIR.clone() },
+        uMoonDir: { value: MOON_DIR.clone() },
+        uFogColor: { value: FOG_COLOR.clone() },
+        uNightSea: { value: NIGHT_SKY_COLOR.clone() },
+        uNight: { value: 0 }
+      },
       vertexShader: oceanVert, fragmentShader: oceanFrag, toneMapped: false
     });
   }
   function createSky() {
-    const uniforms = { uTime: { value: 0 }, uSunDir: { value: SUN_DIR.clone() }, uNight: { value: 0 } };
+    const uniforms = {
+      uTime: { value: 0 },
+      uSunDir: { value: SUN_DIR.clone() },
+      uMoonDir: { value: MOON_DIR.clone() },
+      uNightHorizon: { value: NIGHT_SKY_COLOR.clone() },
+      uNightZenith: { value: NIGHT_ZENITH_COLOR.clone() },
+      uMoonBloom: { value: COURSE_SETTINGS.MOON_BLOOM_STRENGTH },
+      uNight: { value: 0 }
+    };
     const mesh = new T.Mesh(new T.SphereGeometry(1700, 40, 24), new T.ShaderMaterial({
       uniforms,
       vertexShader: skyVert, fragmentShader: skyFrag, side: T.BackSide, depthWrite: false, fog: false, toneMapped: false
@@ -225,7 +266,26 @@
     const ponds = (def.ponds || []).map(resolve).map(p => ({ ...p, waterY: baseElev(p.t) - 0.45 }));
     const creeks = (def.creeks || []).map(c => ({ ...c, hw: c.w / 2, waterY: baseElev(c.t) - 0.40 }));
     const creekT = (c, x) => c.t + c.amp * Math.sin(x * c.freq + c.phase);
-    const island = def.island ? { ...def.island, teeBack: def.island.teeBack !== undefined ? def.island.teeBack : def.island.backTee, rx: def.island.rx, rt: def.island.rt } : null;
+    const island = def.island ? {
+      ...def.island,
+      teeBack: def.island.teeBack !== undefined ? def.island.teeBack : def.island.backTee,
+      rx: def.island.rx, rt: def.island.rt,
+      lobes: (def.island.lobes && def.island.lobes.length)
+        ? def.island.lobes
+        : [{ dx: 0, dt: 0, rx: def.island.rx, rt: def.island.rt }]
+    } : null;
+    // Normalised distance to the nearest island lobe (0 = lobe centre, 1 = shore).
+    const islandDistAt = (x, t) => {
+      if (!island) return Infinity;
+      let best = Infinity;
+      for (let i = 0; i < island.lobes.length; i++) {
+        const l = island.lobes[i];
+        const nx = (x - (gx + l.dx)) / l.rx, nt = (t - (gt + l.dt)) / l.rt;
+        const d = nx * nx + nt * nt;
+        if (d < best) best = d;
+      }
+      return Math.sqrt(best);
+    };
 
     function heightAt(x, t) {
       const cx = centerX(t);
@@ -276,8 +336,8 @@
       if (island) {
         const teeEdge = Math.min(x - island.teeLeft, island.teeRight - x, t - island.teeBack, island.gapStart - t);
         const hTee = lerp(-6.2, h, smoothstep(0, 20, teeEdge));
-        const di = Math.sqrt(Math.pow((x - gx) / island.rx, 2) + Math.pow((t - gt) / island.rt, 2));
-        const islMask = 1 - smoothstep(0.80, 1.02, di);
+        const di = islandDistAt(x, t);
+        const islMask = 1 - smoothstep(0.88, 1.05, di);
         const ring = def.greenH - 0.25
           + 0.55 * Math.sin(x * 0.085 + seed) * Math.cos(t * 0.07 + seed * 1.4) * smoothstep(0.26, 0.7, di)
           + 0.35 * Math.sin((x + t) * 0.05 + seed);
@@ -489,8 +549,14 @@
     tex.wrapS = tex.wrapT = T.ClampToEdgeWrapping;
     tex.minFilter = T.LinearMipmapLinearFilter; tex.magFilter = T.LinearFilter;
     const normalTex = window.GolfTextures.get('turfNormal');
-    const terrainMat = new T.MeshStandardMaterial({ map: tex, normalMap: normalTex, normalScale: new T.Vector2(0.0, 0.0), roughness: 0.98, metalness: 0.0 });
+    const terrainMat = new T.MeshStandardMaterial({
+      map: tex, normalMap: normalTex, normalScale: new T.Vector2(0.0, 0.0),
+      roughness: 0.98, metalness: 0.0,
+      // Skip pixels inside the circular stencil punched by the 3D golf cup opening
+      stencilWrite: true, stencilRef: 1, stencilFunc: T.NotEqualStencilFunc
+    });
     const terrain = new T.Mesh(geo, terrainMat);
+    terrain.renderOrder = 2;
     terrain.receiveShadow = true;
     hole.terrain = terrain; hole.mapCanvas = canvas; hole.mapInfo = hole.mapInfo;
 
@@ -727,25 +793,28 @@
     trunkGeo.dispose(); birchTrunkGeo.dispose();
     hole.trees = treeList.map(tr => ({ x: tr.x, t: tr.t, y: tr.y, scale: tr.scale, type: tr.type }));
 
-    /* ───────── Dense, detailed 3D dune grass tufts ───────── */
+    /* ───────── Flat 2D dune grass cards (real PNG tuft texture) ───────── */
     const gc = def.grass;
     const tuftList = [];
     if (gc && gc.count) {
       const targetGrassCount = Math.round(gc.count * ENVIRONMENT_DETAIL_SETTINGS.GRASS_DENSITY_MULTIPLIER);
-      const bladeCount = ENVIRONMENT_DETAIL_SETTINGS.GRASS_BLADES_PER_TUFT;
+      const cardCount = Math.max(1, Math.round(ENVIRONMENT_DETAIL_SETTINGS.GRASS_CARDS_PER_TUFT));
+      const cardW = ENVIRONMENT_DETAIL_SETTINGS.GRASS_CARD_WIDTH_YARDS;
+      const cardH = ENVIRONMENT_DETAIL_SETTINGS.GRASS_CARD_HEIGHT_YARDS;
+      // Crossed flat quads give each 2D tuft volume from every camera angle without 3D blades.
       const tuftParts = [];
-      for (let k = 0; k < bladeCount; k++) {
-        const angle = (k / bladeCount) * TAU + (k % 2 ? 0.18 : -0.1);
-        const dist = 0.08 + (k % 3) * 0.14;
-        const height = 0.72 + (k % 4) * 0.16;
-        const blade = new T.ConeGeometry(0.085, height, 5, 2);
-        blade.translate(Math.cos(angle) * dist, height * 0.45, Math.sin(angle) * dist);
-        blade.rotateZ(Math.cos(angle) * (0.14 + (k % 3) * 0.07));
-        blade.rotateX(Math.sin(angle) * (0.14 + (k % 3) * 0.07));
-        tuftParts.push(blade);
+      for (let k = 0; k < cardCount; k++) {
+        const card = new T.PlaneGeometry(cardW, cardH);
+        card.translate(0, cardH * 0.5, 0);
+        card.rotateY((k / cardCount) * Math.PI);
+        tuftParts.push(card);
       }
       const tuftGeo = mergeGeometries(tuftParts); tuftParts.forEach(g => g.dispose());
-      const tuftMat = new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, flatShading: false });
+      const grassTex = window.GolfTextures.get('grassTuft');
+      const tuftMat = new T.MeshStandardMaterial({
+        map: grassTex, color: 0xffffff, alphaTest: 0.45, side: T.DoubleSide,
+        roughness: 0.94, metalness: 0
+      });
       const maxTries = targetGrassCount * 10;
       for (let tries = 0; tries < maxTries && tuftList.length < targetGrassCount; tries++) {
         const t = lerp(gc.tMin, gc.tMax, rngS());
@@ -758,16 +827,16 @@
       }
       if (tuftList.length) {
         const tufts = new T.InstancedMesh(tuftGeo, tuftMat, tuftList.length);
-        const pal = [0x9fb057, 0x8ea04f, 0xb8a95d, 0x769148, 0x6d8e47, 0xc3b46a];
+        const pal = ENVIRONMENT_DETAIL_SETTINGS.GRASS_TINT_COLORS;
         const dum = new T.Object3D(), col = new T.Color();
         tuftList.forEach((tu, i) => {
-          dum.position.set(tu.x, tu.y, -tu.t); dum.rotation.set(0, tu.rot, 0); dum.scale.set(tu.scale, tu.scale * (0.8 + tu.tint * 0.55), tu.scale); dum.updateMatrix();
+          dum.position.set(tu.x, tu.y, -tu.t); dum.rotation.set(0, tu.rot, 0); dum.scale.set(tu.scale, tu.scale * (0.82 + tu.tint * 0.46), tu.scale); dum.updateMatrix();
           tufts.setMatrixAt(i, dum.matrix);
-          col.setHex(pal[Math.floor(tu.tint * pal.length) % pal.length]); col.offsetHSL(0.01, 0, (tu.tint - 0.5) * 0.08);
+          col.setHex(pal[Math.floor(tu.tint * pal.length) % pal.length]);
           tufts.setColorAt(i, col);
         });
         tufts.instanceMatrix.needsUpdate = true; if (tufts.instanceColor) tufts.instanceColor.needsUpdate = true;
-        tufts.receiveShadow = true;
+        tufts.castShadow = false; tufts.receiveShadow = true;
         group.add(tufts); hole.disposables.push(tuftGeo, tuftMat);
       } else { tuftGeo.dispose(); tuftMat.dispose(); }
     }
@@ -855,11 +924,27 @@
     /* ───────── Rocks & shoreline boulders ───────── */
     const rockList = [];
     if (island) {
-      for (let i = 0; i < 30; i++) {
-        const a = rngS() * TAU, f = 1.0 + rngS() * 0.085;
-        const x = gx + Math.cos(a) * island.rx * f + (rngS() - 0.5) * 3;
-        const t = gt + Math.sin(a) * island.rt * f + (rngS() - 0.5) * 3;
-        rockList.push({ x, t, y: SEA_LEVEL + 0.15 + rngS() * 0.3, sx: 1.2 + rngS() * 2.1, sy: 0.7 + rngS() * 1.3, sz: 1.2 + rngS() * 2.1, rot: rngS() * TAU, tilt: (rngS() - 0.5) * 0.5, tint: rngS() });
+      // Scatter boulders around the whole lobed shoreline, weighted by each lobe's perimeter.
+      let perimTotal = 0;
+      const lobePerims = island.lobes.map((l) => {
+        const p = Math.PI * (3 * (l.rx + l.rt) - Math.sqrt((3 * l.rx + l.rt) * (l.rx + 3 * l.rt)));
+        perimTotal += p;
+        return p;
+      });
+      for (let tries = 0; tries < 420 && rockList.length < 46; tries++) {
+        let pick = rngS() * perimTotal, li = 0;
+        while (li < island.lobes.length - 1 && pick > lobePerims[li]) { pick -= lobePerims[li]; li++; }
+        const lobe = island.lobes[li];
+        const a = rngS() * TAU, f = 1.01 + rngS() * 0.085;
+        const x = gx + lobe.dx + Math.cos(a) * lobe.rx * f;
+        const t = gt + lobe.dt + Math.sin(a) * lobe.rt * f;
+        if (islandDistAt(x, t) < 0.94) continue; // covered by a neighbouring lobe: inland, not shore
+        rockList.push({
+          x: x + (rngS() - 0.5) * 1.6, t: t + (rngS() - 0.5) * 1.6,
+          y: SEA_LEVEL + 0.15 + rngS() * 0.35,
+          sx: 1.2 + rngS() * 2.0, sy: 0.7 + rngS() * 1.25, sz: 1.2 + rngS() * 2.0,
+          rot: rngS() * TAU, tilt: (rngS() - 0.5) * 0.5, tint: rngS()
+        });
       }
     } else if (def.rocks) {
       for (let tries = 0; tries < 900 && rockList.length < 30; tries++) {
@@ -911,14 +996,70 @@
       group.add(rocks); hole.disposables.push(rockGeo, rockMat);
     }
 
-    /* ───────── Pin, cup & flag ───────── */
+    /* ───────── Pin, recessed 3D cup & flag ───────── */
+    const cupRadius = PHYSICS_SETTINGS.CUP_RADIUS_YARDS;
+    const cupDepth = PHYSICS_SETTINGS.CUP_DEPTH_YARDS;
     const pinGroup = new T.Group(); pinGroup.position.set(hole.pinX, hole.pinY, -hole.pinT);
-    const cup = new T.Mesh(new T.CircleGeometry(0.30, 28), new T.MeshBasicMaterial({ color: 0x151b16 }));
-    cup.rotation.x = -Math.PI / 2; cup.position.y = 0.055; pinGroup.add(cup);
-    const cupRing = new T.Mesh(new T.RingGeometry(0.30, 0.375, 28), new T.MeshBasicMaterial({ color: 0xf7f1df }));
-    cupRing.rotation.x = -Math.PI / 2; cupRing.position.y = 0.06; pinGroup.add(cupRing);
+
+    // Invisible stencil mask disk punches an exact circular hole in the terrain mesh
+    const cupMaskGeo = new T.CircleGeometry(cupRadius, 36);
+    const cupMaskMat = new T.MeshBasicMaterial({
+      colorWrite: false, depthWrite: false,
+      stencilWrite: true, stencilRef: 1,
+      stencilFunc: T.AlwaysStencilFunc, stencilZPass: T.ReplaceStencilOp
+    });
+    const cupMask = new T.Mesh(cupMaskGeo, cupMaskMat);
+    cupMask.rotation.x = -Math.PI / 2;
+    cupMask.position.y = 0.02;
+    cupMask.renderOrder = 1;
+    pinGroup.add(cupMask);
+
+    // Dark recessed cylinder wall descending below the green surface
+    const cupWallGeo = new T.CylinderGeometry(cupRadius, cupRadius, cupDepth, 36, 1, true);
+    const cupWallMat = new T.MeshStandardMaterial({ color: 0x202721, roughness: 0.95, metalness: 0.0, side: T.BackSide });
+    const cupWall = new T.Mesh(cupWallGeo, cupWallMat);
+    cupWall.position.y = 0.02 - cupDepth * 0.5;
+    cupWall.receiveShadow = true;
+    cupWall.renderOrder = 3;
+    pinGroup.add(cupWall);
+
+    // White plastic inner liner band (just below the turf edge, like a real golf cup)
+    const linerHeight = cupDepth * 0.68;
+    const cupLinerGeo = new T.CylinderGeometry(cupRadius - 0.004, cupRadius - 0.004, linerHeight, 36, 1, true);
+    const cupLinerMat = new T.MeshStandardMaterial({ color: 0xeae5d8, roughness: 0.65, metalness: 0.05, side: T.BackSide });
+    const cupLiner = new T.Mesh(cupLinerGeo, cupLinerMat);
+    cupLiner.position.y = 0.02 - cupDepth + linerHeight * 0.5;
+    cupLiner.receiveShadow = true;
+    cupLiner.renderOrder = 3;
+    pinGroup.add(cupLiner);
+
+    // Solid bottom disk at the floor of the 3D cup
+    const cupBottomGeo = new T.CircleGeometry(cupRadius, 36);
+    const cupBottomMat = new T.MeshStandardMaterial({ color: 0x0e1310, roughness: 0.98, metalness: 0.0 });
+    const cupBottom = new T.Mesh(cupBottomGeo, cupBottomMat);
+    cupBottom.rotation.x = -Math.PI / 2;
+    cupBottom.position.y = 0.02 - cupDepth;
+    cupBottom.receiveShadow = true;
+    cupBottom.renderOrder = 3;
+    pinGroup.add(cupBottom);
+
+    // Crisp rim bevel framing the opening
+    const cupRingGeo = new T.RingGeometry(cupRadius, cupRadius + 0.055, 36);
+    const cupRingMat = new T.MeshStandardMaterial({ color: 0xf7f1df, roughness: 0.72, metalness: 0.0 });
+    const cupRing = new T.Mesh(cupRingGeo, cupRingMat);
+    cupRing.rotation.x = -Math.PI / 2;
+    cupRing.position.y = 0.025;
+    cupRing.receiveShadow = true;
+    cupRing.renderOrder = 3;
+    pinGroup.add(cupRing);
+
     const poleMat = new T.MeshStandardMaterial({ color: 0xf5f0e2, roughness: 0.45, metalness: 0.2 });
-    const pole = new T.Mesh(new T.CylinderGeometry(0.055, 0.07, 2.85, 8), poleMat); pole.position.y = 1.47; pole.castShadow = true; pinGroup.add(pole);
+    const poleHeight = 2.85 + cupDepth;
+    const pole = new T.Mesh(new T.CylinderGeometry(0.055, 0.07, poleHeight, 8), poleMat);
+    pole.position.y = (0.02 - cupDepth) + poleHeight * 0.5;
+    pole.castShadow = true;
+    pole.renderOrder = 4;
+    pinGroup.add(pole);
     const finial = new T.Mesh(new T.SphereGeometry(0.11, 10, 8), new T.MeshStandardMaterial({ color: 0xf0bb68, roughness: 0.3, metalness: 0.5 })); finial.position.y = 2.93; pinGroup.add(finial);
     const flagTex = window.GolfTextures.get('flag');
     const flagGeo = new T.PlaneGeometry(1.18, 0.62, 12, 4); flagGeo.translate(0.59, 0, 0);
@@ -931,7 +1072,11 @@
     group.add(pinGroup);
     hole.flag = { pivot: flagPivot, mesh: flag, geo: flagGeo, base: flagBase };
     // flagTex and the terrain normal map are shared asset textures — never disposed per hole
-    hole.disposables.push(cup.geometry, cup.material, cupRing.geometry, cupRing.material, pole.geometry, poleMat, finial.geometry, finial.material, flagGeo, flagMat);
+    hole.disposables.push(
+      cupMaskGeo, cupMaskMat, cupWallGeo, cupWallMat, cupLinerGeo, cupLinerMat,
+      cupBottomGeo, cupBottomMat, cupRingGeo, cupRingMat,
+      pole.geometry, poleMat, finial.geometry, finial.material, flagGeo, flagMat
+    );
 
     /* ───────── Lighthouse ───────── */
     if (lsSpec) {
@@ -952,6 +1097,19 @@
       const rail = new T.Mesh(new T.TorusGeometry(1.9, 0.055, 6, 26), darkMat); rail.rotation.x = Math.PI / 2; rail.position.y = 13.7; lh.add(rail);
       for (let i = 0; i < 10; i++) { const a = i / 10 * TAU; const p = new T.Mesh(new T.CylinderGeometry(0.045, 0.045, 0.95, 5), darkMat); p.position.set(Math.cos(a) * 1.9, 13.2, Math.sin(a) * 1.9); lh.add(p); }
       const lantern = new T.Mesh(new T.CylinderGeometry(0.92, 0.92, 1.55, 14), glassMat); lantern.position.y = 13.55; lh.add(lantern);
+      // Soft additive disc so the lamp blooms at night. Hidden during the day.
+      const glowMat = new T.SpriteMaterial({
+        map: window.GolfTextures.get('softDot'),
+        color: 0xffe2b0,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        blending: T.AdditiveBlending
+      });
+      const glow = new T.Sprite(glowMat);
+      glow.position.y = 13.55;
+      glow.scale.set(11, 11, 1);
+      lh.add(glow);
       for (let i = 0; i < 8; i++) { const a = i / 8 * TAU; const bar = new T.Mesh(new T.BoxGeometry(0.09, 1.6, 0.09), darkMat); bar.position.set(Math.cos(a) * 0.94, 13.55, Math.sin(a) * 0.94); lh.add(bar); }
       const roof = new T.Mesh(new T.ConeGeometry(1.32, 1.42, 16), coralMat); roof.position.y = 15.05; roof.castShadow = true; lh.add(roof);
       const finial2 = new T.Mesh(new T.SphereGeometry(0.18, 10, 8), darkMat); finial2.position.y = 15.82; lh.add(finial2);
@@ -981,8 +1139,8 @@
       lh.position.set(lsSpec.x, baseY, -lsSpec.t);
       lh.scale.setScalar(lsSpec.water ? 1.05 : 1.0);
       group.add(lh);
-      hole.lighthouse = { group: lh, beam, x: lsSpec.x, t: lsSpec.t, baseY };
-      hole.disposables.push(whiteMat, coralMat, darkMat, glassMat, beamGeo, beamMat, body.geometry, roof.geometry, lantern.geometry, gallery.geometry, rail.geometry, baseRing.geometry);
+      hole.lighthouse = { group: lh, beam, glow, x: lsSpec.x, t: lsSpec.t, baseY };
+      hole.disposables.push(whiteMat, coralMat, darkMat, glassMat, glowMat, beamGeo, beamMat, body.geometry, roof.geometry, lantern.geometry, gallery.geometry, rail.geometry, baseRing.geometry);
     }
 
     /* ───────── Birds (gulls + soaring seabirds) & ambient insects ───────── */
@@ -1124,7 +1282,10 @@
       }
       fp.needsUpdate = true;
       // Lighthouse beam
-      if (hole.lighthouse) hole.lighthouse.beam.rotation.y += dt * 0.42;
+      if (hole.lighthouse) {
+        hole.lighthouse.beam.rotation.y += dt * 0.42;
+        if (hole.lighthouse.glow) hole.lighthouse.glow.material.opacity = hole.night * 0.9;
+      }
       // Birds (gulls flap actively, soaring seabirds glide slowly on wide thermals)
       for (let i = 0; i < birds.length; i++) {
         const b = birds[i], a = b.phase + time * b.speed;
@@ -1180,7 +1341,7 @@
 
   window.GolfCourse = {
     buildHole, createSky, createOceanMaterial,
-    HOLES, CLUBS, SUN_DIR, FOG_COLOR, SEA_LEVEL,
+    HOLES, CLUBS, SUN_DIR, MOON_DIR, FOG_COLOR, NIGHT_SKY_COLOR, SEA_LEVEL,
     X_MIN, X_MAX, T_MIN, BALL_R
   };
 

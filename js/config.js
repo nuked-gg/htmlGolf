@@ -18,14 +18,16 @@
       softDot: 'soft-dot.png',
       flag: 'flag-solstice.png',
       signPanel: 'sign-panel.png',
-      turfNormal: 'turf-normal.png'
+      turfNormal: 'turf-normal.png',
+      grassTuft: 'grass-tuft.png'
     },
     // Import settings for each static texture
     TEXTURE_OPTIONS: {
       softDot: { srgb: true, anisotropy: 1 },
       flag: { srgb: true, anisotropy: 4 },
       signPanel: { srgb: true, anisotropy: 8 },
-      turfNormal: { srgb: false, anisotropy: 4, repeat: [32, 64] }
+      turfNormal: { srgb: false, anisotropy: 4, repeat: [32, 64] },
+      grassTuft: { srgb: true, anisotropy: 4 }
     }
   };
 
@@ -48,6 +50,21 @@
     TERRAIN_BACK_PADDING_YARDS: 72,
     // Sun light direction vector (normalized later when building the scene)
     SUN_DIRECTION: { x: -0.55, y: 0.28, z: -0.78 },
+    // Moon direction. Kept high so its glow stays in the sky and off the sea line.
+    MOON_DIRECTION: { x: 0.34, y: 0.84, z: -0.42 },
+    // How wide the moon's glow is (range: 0.3–1.6)
+    MOON_BLOOM_STRENGTH: 0.9,
+    // Night sky and sea color. Same value on both so the horizon does not glow (hex)
+    NIGHT_SKY_COLOR_HEX: 0x070c14,
+    // Slightly darker color overhead. Still dark — this is not a bright gradient (hex)
+    NIGHT_ZENITH_COLOR_HEX: 0x040810,
+    // Moonlight key light. It keeps casting shadows after the sun is gone (hex, intensity range: 0.5–2.2)
+    MOON_LIGHT_COLOR_HEX: 0xc5d4ff,
+    MOON_LIGHT_INTENSITY: 1.35,
+    // Light left inside shadows so moonlight shadows stay pale instead of black (range: 0.2–0.8)
+    MOON_SHADOW_FILL: 0.46,
+    // How soft moonlight shadows are. Higher is blurrier (pixels of shadow blur, range: 1–6)
+    MOON_SHADOW_RADIUS: 3.2,
     // Horizon and distance fog color (hex)
     FOG_COLOR_HEX: 0xefd8bc,
     // Generated wind speed range (mph, range: 0–20)
@@ -115,10 +132,13 @@
     // Flagpole collision: horizontal radius of the pole (yards) and its height above the pin
     FLAGPOLE_RADIUS_YARDS: 0.16,
     FLAGPOLE_HEIGHT_YARDS: 3.0,
+    // Real 3D cup dimensions (yards) — slightly wider than the ball so it can drop in cleanly
+    CUP_RADIUS_YARDS: 0.34,
+    CUP_DEPTH_YARDS: 0.68,
     // Cup capture radii (yards) and maximum capture speeds (yards/s)
-    CUP_CAPTURE_RADIUS_YARDS: 0.36,
+    CUP_CAPTURE_RADIUS_YARDS: 0.34,
     CUP_CAPTURE_MAX_SPEED: 6.4,
-    CUP_DEAD_CENTER_RADIUS_YARDS: 0.20,
+    CUP_DEAD_CENTER_RADIUS_YARDS: 0.22,
     CUP_DEAD_CENTER_MAX_SPEED: 10.5,
     // Surface response: roll friction, bounce restitution, tangential retention, launch multiplier
     SURFACES: {
@@ -279,7 +299,13 @@
     BUNKER_LIP_HEIGHT_YARDS: 0.28,
     // Grass density multiplier applied to each hole's tuft count (range: 1.0–4.0)
     GRASS_DENSITY_MULTIPLIER: 2.4,
-    GRASS_BLADES_PER_TUFT: 9,
+    // 2D grass cards per tuft (crossed flat PNG planes, range: 1–3)
+    GRASS_CARDS_PER_TUFT: 2,
+    // Width and height of each flat grass card (yards, range: 0.8–2.2)
+    GRASS_CARD_WIDTH_YARDS: 1.35,
+    GRASS_CARD_HEIGHT_YARDS: 1.05,
+    // Near-white instance tints multiplied over the solid-color grass PNG
+    GRASS_TINT_COLORS: [0xffffff, 0xf1f6df, 0xe2efc7, 0xf7f0dc, 0xdcebc2],
     // Ambient bird count (gulls + higher soaring birds)
     GULL_COUNT: 9,
     SOARING_BIRD_COUNT: 5,

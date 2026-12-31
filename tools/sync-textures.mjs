@@ -11,7 +11,8 @@ const FILES = {
   softDot: 'soft-dot.png',
   flag: 'flag-solstice.png',
   signPanel: 'sign-panel.png',
-  turfNormal: 'turf-normal.png'
+  turfNormal: 'turf-normal.png',
+  grassTuft: 'grass-tuft.png'
 };
 
 let src = readFileSync(jsPath, 'utf8');

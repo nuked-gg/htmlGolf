@@ -163,7 +163,13 @@
   function makeBlurb(def, shape, side, features) {
     const tw = (s) => s > 0 ? 'right' : 'left';
     const hasWater = features.ponds || features.creeks;
-    if (shape === 'island') return 'The signature hole. One clean strike over the bay to a green held by the sea.';
+    if (shape === 'island') {
+      const islShape = def.island && def.island.shape;
+      if (islShape === 's-shape') return 'The signature hole. One clean strike over the bay to an S-shaped island green that snakes back into the sea.';
+      if (islShape === 'l-shape') return 'The signature hole. One clean strike over the bay to an L-shaped island, with an arm of rough curling behind the green.';
+      if (islShape === 'kidney') return 'The signature hole. One clean strike over the bay to a kidney-shaped island green pinched by the sea.';
+      return 'The signature hole. One clean strike over the bay to a green held by the sea.';
+    }
     if (shape === 'serpent') return 'A twisting three-shot serpent that bends from side to side. Position beats power on the way home.';
     if (shape === 'double') return 'A double dogleg that swings ' + tw(side) + ' and then ' + tw(-side) + '. Two well-placed swings unlock the green.';
     if (shape === 's-bend') return 'An S-bend that first bends ' + tw(side) + ', then snaps back ' + tw(-side) + '. Stay on the short grass and leave yourself the right angle.';
@@ -173,6 +179,55 @@
       return 'A short iron with a gentle ' + tw(side) + '-hand tilt. ' + (features.bunkers ? 'The green is pinched by guarding bunkers.' : 'Take dead aim and use the sea breeze.');
     }
     return 'A gentler ' + tw(side) + '-hand bend with a look at the green in two. ' + (hasWater ? 'Water waits for the loose approach.' : 'Bunkers guard the short grass off the tee.');
+  }
+
+  /* Build the signature island from overlapping elliptical lobes. That lets the
+     shoreline read as a classic oval, a snaking S, an L or a kidney/peanut.
+     Lobe offsets are stored relative to the green centre so course.js and the
+     minimap only need (gx, gt) to rebuild the exact coastline. */
+  function makeIslandShape(rng, gt) {
+    const roll = rng();
+    const flip = rng() < 0.5 ? -1 : 1;
+    let shape, shapeLabel, lobes;
+    if (roll < 0.34) {
+      shape = 'oval'; shapeLabel = 'Oval';
+      lobes = [{ dx: 0, dt: 0, rx: r2(rand(rng, 40, 44)), rt: r2(rand(rng, 33, 36.5)) }];
+    } else if (roll < 0.59) {
+      shape = 's-shape'; shapeLabel = 'S-shaped';
+      lobes = [
+        { dx: 0, dt: 0, rx: r2(rand(rng, 24.5, 26.5)), rt: r2(rand(rng, 23.5, 25.5)) },
+        { dx: r2(flip * rand(rng, 20, 22)), dt: r2(rand(rng, -10, -8)), rx: r2(rand(rng, 19, 21)), rt: r2(rand(rng, 16.5, 18.5)) },
+        { dx: r2(-flip * rand(rng, 1, 3)), dt: r2(rand(rng, -26, -24)), rx: r2(rand(rng, 18, 20)), rt: r2(rand(rng, 15.5, 17.5)) },
+        { dx: r2(flip * rand(rng, 14, 16)), dt: r2(rand(rng, -37, -35)), rx: r2(rand(rng, 15.5, 17.5)), rt: r2(rand(rng, 13.5, 15.5)) }
+      ];
+    } else if (roll < 0.84) {
+      shape = 'l-shape'; shapeLabel = 'L-shaped';
+      lobes = [
+        { dx: 0, dt: 0, rx: r2(rand(rng, 24.5, 26.5)), rt: r2(rand(rng, 23.5, 25.5)) },
+        { dx: r2(flip * rand(rng, 26, 28)), dt: r2(rand(rng, -4, -1)), rx: r2(rand(rng, 19, 21)), rt: r2(rand(rng, 14.5, 16.5)) },
+        { dx: r2(flip * rand(rng, 1, 3)), dt: r2(rand(rng, -28, -26)), rx: r2(rand(rng, 14.5, 16.5)), rt: r2(rand(rng, 19, 21)) }
+      ];
+    } else {
+      shape = 'kidney'; shapeLabel = 'Kidney';
+      lobes = [
+        { dx: 0, dt: 0, rx: r2(rand(rng, 24.5, 26.5)), rt: r2(rand(rng, 23.5, 25.5)) },
+        { dx: r2(flip * rand(rng, 12, 14)), dt: r2(rand(rng, -14, -12)), rx: r2(rand(rng, 11.5, 13)), rt: r2(rand(rng, 11.5, 13)) },
+        { dx: r2(flip * rand(rng, 22, 24)), dt: r2(rand(rng, -26, -24)), rx: r2(rand(rng, 18, 20)), rt: r2(rand(rng, 16.5, 18.5)) }
+      ];
+    }
+    let minDt = Infinity, maxDt = -Infinity, maxAbsX = 0;
+    for (const l of lobes) {
+      minDt = Math.min(minDt, l.dt - l.rt);
+      maxDt = Math.max(maxDt, l.dt + l.rt);
+      maxAbsX = Math.max(maxAbsX, Math.abs(l.dx) + l.rx);
+    }
+    return {
+      shape, shapeLabel, lobes,
+      rx: r2(maxAbsX), rt: r2((maxDt - minDt) / 2),
+      bounds: { minDt: r2(minDt), maxDt: r2(maxDt) },
+      gapStart: randInt(rng, 34, 40), gapEnd: r2(gt + minDt + 4),
+      backTee: -46, teeLeft: -66, teeRight: 66
+    };
   }
 
   function buildHole(index, par, yards, shape, rng, usedNames) {
@@ -198,11 +253,18 @@
       tiltX: r2(rand(rng, -0.016, 0.016)), tiltT: r2(rand(rng, -0.014, 0.014))
     };
 
-    const island = islandShape ? {
-      gapStart: randInt(rng, 34, 40), backTee: -46, teeLeft: -66, teeRight: 66,
-      rx: r2(rand(rng, 40, 44)), rt: r2(rand(rng, 33, 36.5))
-    } : null;
-    if (island) island.gapEnd = r2(gt - island.rt + 4);
+    const island = islandShape ? makeIslandShape(rng, gt) : null;
+    const islandFieldAt = (x, t) => {
+      if (!island) return Infinity;
+      let best = Infinity;
+      for (let i = 0; i < island.lobes.length; i++) {
+        const l = island.lobes[i];
+        const nx = (x - (gx + l.dx)) / l.rx, nt = (t - (gt + l.dt)) / l.rt;
+        const d = nx * nx + nt * nt;
+        if (d < best) best = d;
+      }
+      return Math.sqrt(best);
+    };
 
     /* Fairway width profile (full width in yards) */
     const fwStart = randInt(rng, 14, 18);
@@ -245,8 +307,11 @@
       for (const c of absCreeks) if (Math.abs(p.t - c.t) < p.rt + c.amp + c.hw + 10) return false;
       for (const q of ponds) if (Math.pow((p.x - q.x) / (p.rx + q.rx + 4.5), 2) + Math.pow((p.t - q.t) / (p.rt + q.rt + 4.5), 2) < 1) return false;
       if (island) {
-        const ex = (Math.abs(p.x - gx) + p.rx) / (island.rx - 3), ey = (Math.abs(p.t - gt) + p.rt) / (island.rt - 3);
-        if (ex * ex + ey * ey > 1) return false;
+        // Island ponds are never generated today; keep any future ones well inside solid land.
+        for (let k = 0; k < 8; k++) {
+          const a = k / 8 * TAU;
+          if (islandFieldAt(p.x + Math.cos(a) * p.rx, p.t + Math.sin(a) * p.rt) > 0.88) return false;
+        }
       }
       return true;
     };
@@ -307,8 +372,11 @@
       for (const c of absCreeks) if (Math.abs(b.t - c.t) < b.rt + c.amp + c.hw + 6) return false;
       for (const q of bunkers) if (Math.pow((b.x - q.x) / (b.rx + q.rx + 2.6), 2) + Math.pow((b.t - q.t) / (b.rt + q.rt + 2.6), 2) < 1) return false;
       if (island) {
-        const ex = (Math.abs(b.x - gx) + b.rx * 0.9) / (island.rx - 2), ey = (Math.abs(b.t - gt) + b.rt * 0.9) / (island.rt - 2);
-        if (ex * ex + ey * ey > 0.95) return false;
+        if (islandFieldAt(b.x, b.t) > 0.84) return false;
+        for (let k = 0; k < 48; k++) {
+          const a = k / 48 * TAU;
+          if (islandFieldAt(b.x + Math.cos(a) * b.rx, b.t + Math.sin(a) * b.rt) > 0.87) return false;
+        }
       }
       return true;
     };
@@ -341,10 +409,28 @@
       return null;
     };
 
+    const tryIslandBunker = (angle) => {
+      for (let k = 0; k < 6; k++) {
+        const b = { rx: rand(rng, 5.4, 7.2), rt: rand(rng, 6.2, 8.4), depth: rand(rng, 0.34, 0.48) };
+        const gap = rand(rng, 2.6, 4.0);
+        b.x = gx + Math.cos(angle) * (rx * 1.05 + b.rx + gap);
+        b.t = gt + Math.sin(angle) * (rt * 1.05 + b.rt + gap);
+        if (bunkerFits(b, true)) return b;
+      }
+      return null;
+    };
     if (island) {
-      if (rng() < 0.66) {
-        const b = tryGreenBunker(side, 'side');
-        if (b) pushBunker(b, true);
+      // Walk around the green and tuck one or two bunkers into whichever island arm fits them.
+      const wanted = rng() < 0.74 ? (rng() < 0.34 ? 2 : 1) : 0;
+      const startAngle = rng() * TAU;
+      const angles = [];
+      for (let k = 0; k < 12; k++) angles.push(startAngle + k * TAU / 12);
+      for (let k = angles.length - 1; k > 0; k--) { const j = Math.floor(rng() * (k + 1)); const tmp = angles[k]; angles[k] = angles[j]; angles[j] = tmp; }
+      let placedIslandBunkers = 0;
+      for (const angle of angles) {
+        if (placedIslandBunkers >= wanted) break;
+        const b = tryIslandBunker(angle);
+        if (b) { pushBunker(b, true); placedIslandBunkers++; }
       }
     } else {
       const s0 = rng() < 0.5 ? -1 : 1;
@@ -385,7 +471,7 @@
 
     /* Ocean, scenery, and the finishing touches */
     const lighthouse = island
-      ? { x: r1(side * rand(rng, 36, 42)), t: r1(gt + rand(rng, 22, 28)), water: true }
+      ? { x: r1((rng() < 0.5 ? -1 : 1) * rand(rng, 30, 40)), t: r1(gt + island.bounds.maxDt + rand(rng, 10, 15)), water: true }
       : (rng() < 0.22 ? { x: r1(side * rand(rng, 96, 101)), t: r1(L + rand(rng, 26, 42)), water: true } : null);
 
     const treeCount = island ? randInt(rng, 26, 42) : (par === 3 ? randInt(rng, 55, 110) : (par === 5 ? randInt(rng, 112, 190) : randInt(rng, 140, 235)));
@@ -393,7 +479,7 @@
       ? { count: treeCount, cypress: r2(rand(rng, 0.18, 0.34)), seed: randInt(rng, 1, 999999999), minD: 8, nearProb: 0, tMin: -36, tMax: 26, xMin: -56, xMax: 56 }
       : { count: treeCount, cypress: r2(rand(rng, 0.08, 0.52)), seed: randInt(rng, 1, 999999999), minD: r2(rand(rng, 6.4, 9.0)), nearProb: r2(rand(rng, 0.44, 0.7)), tMin: -34, tMax: L + 56, xMin: -98, xMax: 98, rightBias: rng() < 0.28 ? r2(rand(rng, 1.06, 1.28)) : 1 };
     const grass = island
-      ? { count: randInt(rng, 100, 140), tMin: -38, tMax: 32, xMin: -56, xMax: 56 }
+      ? { count: randInt(rng, 170, 230), tMin: -38, tMax: Math.round(L + 36), xMin: -56, xMax: 56 }
       : { count: randInt(rng, par === 3 ? 260 : 170, par === 3 ? 480 : 540), tMin: -34, tMax: L + 66, xMin: -98, xMax: 98 };
     const flowers = island ? 0 : (par === 3 ? (rng() < 0.65 ? randInt(rng, 80, 180) : 0) : (rng() < 0.35 ? randInt(rng, 40, 110) : 0));
 

@@ -89,7 +89,8 @@
       bunkers: [], ponds: [], creeks: [],
       wind: { speed: 5, dir: 285 },
       showcase: true,
-      island: { gapStart: 38, gapEnd: 126, backTee: -46, teeLeft: -66, teeRight: 66, rx: 42, rt: 36 },
+      island: { shape: 'oval', shapeLabel: 'Oval', lobes: [{ dx: 0, dt: 0, rx: 42, rt: 36 }], gapStart: 38, gapEnd: 126, backTee: -46, teeLeft: -66, teeRight: 66, rx: 42, rt: 36 },
+      // Handcrafted fallback still uses the same lobed shoreline format as generated holes.
       trees: { count: 34, cypress: 0.25, seed: 33, minD: 8, nearProb: 0, tMin: -36, tMax: 26, xMin: -56, xMax: 56 },
       grass: { count: 120, tMin: -38, tMax: 34, xMin: -56, xMax: 56 },
       rocks: true, rocksIsland: true, flowers: 0, lighthouse: { x: 36, t: 183, water: true },
