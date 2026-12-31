@@ -112,6 +112,9 @@
     MAX_SHOT_DURATION_SECONDS: 15.5,
     // Cooldown after hitting a tree before another tree hit can trigger (seconds)
     TREE_HIT_COOLDOWN_SECONDS: 0.5,
+    // Flagpole collision: horizontal radius of the pole (yards) and its height above the pin
+    FLAGPOLE_RADIUS_YARDS: 0.16,
+    FLAGPOLE_HEIGHT_YARDS: 3.0,
     // Cup capture radii (yards) and maximum capture speeds (yards/s)
     CUP_CAPTURE_RADIUS_YARDS: 0.36,
     CUP_CAPTURE_MAX_SPEED: 6.4,
@@ -227,6 +230,63 @@
     ]
   };
 
+  /* ───────────── Flower fields ───────────── */
+  const FLOWER_FIELD_SETTINGS = {
+    // Chance (0.0–1.0) that a randomly generated non-island hole gets a flower field
+    SPAWN_CHANCE: 0.42,
+    // Horizontal and down-hole radius range of the meadow ellipse (yards)
+    MIN_RADIUS_X_YARDS: 11,
+    MAX_RADIUS_X_YARDS: 19,
+    MIN_RADIUS_T_YARDS: 13,
+    MAX_RADIUS_T_YARDS: 24,
+    // Number of 3D blossoms scattered inside the flower field (range: 60–320)
+    MIN_BLOSSOM_COUNT: 140,
+    MAX_BLOSSOM_COUNT: 260,
+    // Minimum distance from the fairway edge to the field center (yards)
+    FAIRWAY_EDGE_GAP_YARDS: 6,
+    // Minimalist flat colors for flower fields (hex strings and Three.js hex numbers)
+    MEADOW_BASE_COLOR: '#6f964e',
+    BLOSSOM_COLORS_HEX: [0xfff2dc, 0xffd36e, 0xf29d96, 0xf2b5d0, 0xbfd8f5],
+    BLOSSOM_COLORS_CSS: ['#fff2dc', '#ffd36e', '#f29d96', '#f2b5d0', '#bfd8f5']
+  };
+
+  /* ───────────── Minimalist solid-color terrain & map palette ───────────── */
+  const SOLID_COLOR_PALETTE = {
+    OCEAN: '#2a6d80',
+    ROUGH: '#5f8548',
+    FAIRWAY_FRINGE: '#739a50',
+    FAIRWAY: '#8fb45a',
+    GREEN_FRINGE: '#80a64f',
+    GREEN_COLLAR: '#90b45c',
+    GREEN: '#b6d272',
+    TEE_FRINGE: '#799f4f',
+    TEE: '#99bc62',
+    BUNKER_RIM: '#d6c39a',
+    BUNKER_SAND: '#eedcb4',
+    WATER_BANK: '#6f8558',
+    WATER_SURFACE: '#358899',
+    CART_PATH_EDGE: '#b8a98a',
+    CART_PATH: '#d7c8a8',
+    TREE_DOT: '#2f5f3c',
+    FLOWER_FIELD_GROUND: '#6f964e'
+  };
+
+  /* ───────────── 3D models & ambient environment detail ───────────── */
+  const ENVIRONMENT_DETAIL_SETTINGS = {
+    // Sandpit (bunker) depth multiplier and lip ridge height (yards)
+    BUNKER_DEPTH_MULTIPLIER: 2.35,
+    BUNKER_MIN_DEPTH_YARDS: 0.95,
+    BUNKER_LIP_HEIGHT_YARDS: 0.28,
+    // Grass density multiplier applied to each hole's tuft count (range: 1.0–4.0)
+    GRASS_DENSITY_MULTIPLIER: 2.4,
+    GRASS_BLADES_PER_TUFT: 9,
+    // Ambient bird count (gulls + higher soaring birds)
+    GULL_COUNT: 9,
+    SOARING_BIRD_COUNT: 5,
+    // Ambient insects drifting over flower fields, ponds, and rough
+    INSECT_COUNT: 42
+  };
+
   /* ───────────── Generated hole names ───────────── */
   const HOLE_NAME_POOLS = {
     island: ['The Island'],
@@ -245,6 +305,9 @@
     TIMING_AND_FX_SETTINGS,
     MAP_SETTINGS,
     AUDIO_SETTINGS,
+    FLOWER_FIELD_SETTINGS,
+    SOLID_COLOR_PALETTE,
+    ENVIRONMENT_DETAIL_SETTINGS,
     HOLE_NAME_POOLS
   };
 })();

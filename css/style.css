@@ -108,10 +108,35 @@ em { font-style: italic; }
 .title-est { font-size: .68rem; font-weight: 700; letter-spacing: .17em; text-transform: uppercase; color: var(--cream-dim); }
 
 .title-copy { position: absolute; z-index: 3; left: 50%; top: 47%; transform: translate(-50%, -50%); width: min(860px, calc(100vw - 48px)); padding-top: 0; text-align: center; }
-.title-sun { width: 38px; height: 38px; margin: 0 auto 22px; color: var(--gold); opacity: 0; animation: riseIn 1s .08s var(--ease) forwards; }
-.title-sun svg { width: 100%; height: 100%; animation: spinSlow 38s linear infinite; }
+.title-sun { width: 38px; height: 38px; margin: 0 auto 22px; color: var(--gold); opacity: 0; animation: riseIn 1s .08s var(--ease) forwards; cursor: var(--cursor-ball-pointer); position: relative; z-index: 4; }
+.title-sun svg { position: absolute; inset: 0; width: 100%; height: 100%; transition: opacity .55s var(--ease), transform .6s var(--ease); }
+.title-sun.is-night { color: #dfe8ff; }
+.title-sun.is-night .sun-icon { opacity: 0; transform: rotate(90deg) scale(.5); }
+.title-sun.is-night .moon-icon { opacity: 1; transform: rotate(0deg) scale(1); }
+.title-sun .moon-icon { opacity: 0; transform: rotate(-55deg) scale(.55); }
+.title-sun:focus-visible { outline: 2px solid var(--gold); outline-offset: 6px; border-radius: 50%; }
 .title-copy h1 { font-family: var(--serif); font-weight: 400; font-size: clamp(4.2rem, 11.6vw, 10.4rem); line-height: .88; letter-spacing: -.025em; color: var(--cream); text-shadow: 0 6px 40px rgba(2, 16, 12, .4); opacity: 0; animation: riseIn 1s .2s var(--ease) forwards; }
 .title-copy h1 em { color: var(--gold-2); font-weight: 400; padding-right: .05em; }
+
+/* Night mode: darken the title backdrop so the scene and text stay readable. */
+body.is-night .title-shade {
+  background:
+    radial-gradient(ellipse 64% 56% at 50% 48%, rgba(2, 8, 16, .78) 0%, rgba(3, 10, 20, .5) 55%, rgba(3, 10, 20, 0) 100%),
+    linear-gradient(0deg, rgba(2, 8, 16, .85) 0%, transparent 30%),
+    linear-gradient(180deg, rgba(2, 8, 16, .72) 0%, transparent 22%);
+}
+body.is-night .title-est, body.is-night .title-meta span, body.is-night .title-scroll-hint, body.is-night .note-kicker { color: rgba(226, 233, 255, .6); }
+
+/* A word knocked over: stays hanging on its left edge and swings out before settling. */
+.title-word { display: inline-block; transform-origin: 0% 85%; cursor: var(--cursor-ball-pointer); }
+.title-word.is-knocked { animation: knockOver 1.5s var(--ease) 1 both; }
+@keyframes knockOver {
+  0% { transform: rotate(0deg) translateY(0); }
+  28% { transform: rotate(-76deg) translateY(2px); }
+  52% { transform: rotate(-96deg) translateY(-4px); }
+  100% { transform: rotate(0deg) translateY(0); }
+}
+.title-word.is-knocked:active { animation-duration: .6s; }
 .title-actions { display: flex; align-items: center; justify-content: center; gap: 14px; margin-top: 40px; opacity: 0; animation: riseIn 1s .5s var(--ease) forwards; }
 @keyframes riseIn { from { opacity: 0; transform: translateY(22px); } to { opacity: 1; transform: translateY(0); } }
 

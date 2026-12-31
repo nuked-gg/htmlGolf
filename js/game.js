@@ -8,7 +8,9 @@
     PHYSICS_SETTINGS,
     CAMERA_SETTINGS,
     TIMING_AND_FX_SETTINGS,
-    MAP_SETTINGS
+    MAP_SETTINGS,
+    FLOWER_FIELD_SETTINGS,
+    SOLID_COLOR_PALETTE
   } = window.GolfConfig;
   const { HOLES, CLUBS, clamp, lerp, smoothstep, TAU, mulberry32, setCourse } = window.GolfData;
   const C = window.GolfCourse;
@@ -18,10 +20,14 @@
   const damp = (cur, target, rate, dt) => target + (cur - target) * Math.exp(-rate * dt);
   const easeOutCubic = (t) => 1 - Math.pow(1 - clamp01(t), 3);
   const easeInOut = (t) => { t = clamp01(t); return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; };
+  const damp01 = (cur, target, rate, dt) => target + (cur - target) * Math.exp(-rate * dt);
+  // How quickly the night sky/sunlight settles toward its target (0..1 per second-ish).
+  const NIGHT_RATE = 0.9;
+  const NIGHT_GLOW_STRENGTH = 0.9;
 
   const dom = {
     canvas: $('game-canvas'), title: $('title-screen'), hud: $('hud'),
-    btnStart: $('btn-start'), btnGuide: $('btn-guide'), titleBest: $('title-best'), titleYardage: $('title-yardage'), titleHoleNote: $('title-hole-note'),
+    btnStart: $('btn-start'), btnGuide: $('btn-guide'), titleBest: $('title-best'), titleYardage: $('title-yardage'), titleHoleNote: $('title-hole-note'), sunLogo: $('title-sun'),
     modalRoot: $('modal-root'), modalCard: $('modal-card'), fade: $('fade'), bootError: $('boot-error'),
     toast: $('toast'), toastText: $('toast-text'), holeIntro: $('hole-intro'), hiKicker: $('hi-kicker'), hiName: $('hi-name'), hiSub: $('hi-sub'), hudBottom: document.querySelector('.hud-bottom'),
     powerWrap: $('power-wrap'), powerFill: $('power-fill'), powerKnob: $('power-knob'), powerPct: $('power-pct'), powerLabel: $('power-label'),
@@ -80,7 +86,8 @@
       orbitYaw: 0, orbitPitch: 0, orbitDrag: null, flyOff: new T.Vector3(), flyLookOff: new T.Vector3(), flyInit: false },
     keys: { left: false, right: false }, lastPointerX: 0, pointerAim: false, touchAiming: null,
     titleTime: 0, previewKey: '', preview: null, mapBase: null, mapFns: null, audio: null,
-    toastTimer: 0, introTimer: 0, fadeTimer: 0, fadeLiftTimer: 0, exitingToTitle: false, golferVisible: false, debug: false,
+    sunLogo: null, night: false, nightAmount: 0, nightTarget: 0,
+    toastTimer: 0, introTimer: 0, fadeTimer: 0, fadeLiftTimer: 0, exitingToTitle: false, debug: false,
     land: null, mapOpen: false, mo: null
   };
 
@@ -123,6 +130,13 @@
 
     G.hemi = new T.HemisphereLight(0xd4ebff, 0x55613a, 1.12); G.scene.add(G.hemi);
     G.sun = new T.DirectionalLight(0xffdfb2, 2.35);
+    G.nightHemi = new T.HemisphereLight(0x3f5f8f, 0x101a24, 0.9);
+    G.nightSun = new T.DirectionalLight(0x9fc0ff, 1.15);
+    G.nightMoon = new T.DirectionalLight(0xbcd0ff, 1.4);
+    G.scene.add(G.nightHemi, G.nightSun, G.nightMoon);
+    G.nightSun.target.position.set(0, 20, -60); G.nightMoon.target.position.set(40, 40, -140);
+    G.scene.add(G.nightSun.target, G.nightMoon.target);
+    G.nightAmount = 0; G.nightTarget = 0;
     G.sun.castShadow = true; G.sun.shadow.mapSize.set(CAMERA_SETTINGS.SHADOW_MAP_SIZE_PX, CAMERA_SETTINGS.SHADOW_MAP_SIZE_PX);
     G.sun.shadow.camera.left = -72; G.sun.shadow.camera.right = 72; G.sun.shadow.camera.top = 72; G.sun.shadow.camera.bottom = -72;
     G.sun.shadow.camera.near = 20; G.sun.shadow.camera.far = 420;
@@ -136,7 +150,6 @@
     buildAim();
     buildParticles();
     buildWindMotes();
-    buildGolfer();
   }
 
   function buildBall() {
@@ -147,18 +160,19 @@
     const blobGeo = new T.CircleGeometry(0.26, 20); blobGeo.rotateX(-Math.PI / 2);
     const blobMat = new T.MeshBasicMaterial({ color: 0x1b2a1f, transparent: true, opacity: 0.28, depthWrite: false });
     const blob = new T.Mesh(blobGeo, blobMat); blob.visible = false; G.scene.add(blob);
-    // trail
+    // Solid white line trail behind the ball in flight
     const trailGeo = new T.BufferGeometry();
-    trailGeo.setAttribute('position', new T.BufferAttribute(new Float32Array(96 * 3), 3));
-    const trailMat = new T.PointsMaterial({ map: G.dotTex, size: 0.34, color: 0xfff0cd, transparent: true, opacity: 0.68, depthWrite: false, sizeAttenuation: true });
-    const trail = new T.Points(trailGeo, trailMat); trail.frustumCulled = false; trail.visible = false; G.scene.add(trail);
+    trailGeo.setAttribute('position', new T.BufferAttribute(new Float32Array(TIMING_AND_FX_SETTINGS.BALL_TRAIL_MAX_POINTS * 3), 3));
+    const trailMat = new T.LineBasicMaterial({ color: 0xffffff, transparent: false, opacity: 1.0 });
+    const trail = new T.Line(trailGeo, trailMat); trail.frustumCulled = false; trail.visible = false; G.scene.add(trail);
     G.ball = { pos: new T.Vector3(), vel: new T.Vector3(), airborne: false, moving: false, radius: BALL_R, mesh, blob, trail, trailGeo, trailMat, trailPts: [], trailTimer: 0, trailDirty: false, lastSafe: { x: 0, t: 0 } };
   }
 
   function buildAim() {
     const dotGeo = new T.BufferGeometry();
     dotGeo.setAttribute('position', new T.BufferAttribute(new Float32Array(96 * 3), 3));
-    const dotMat = new T.PointsMaterial({ map: G.dotTex, size: 0.4, color: 0xfff0c8, transparent: true, opacity: 0.88, depthWrite: false, sizeAttenuation: true });
+    // Solid crisp white trajectory preview dots (alphaTest clips transparent corners without fading)
+    const dotMat = new T.PointsMaterial({ map: G.dotTex, size: 0.4, color: 0xffffff, transparent: false, opacity: 1.0, alphaTest: 0.5, depthWrite: true, sizeAttenuation: true });
     const dots = new T.Points(dotGeo, dotMat); dots.frustumCulled = false; dots.visible = false; dots.renderOrder = 4; G.scene.add(dots);
     const ringGeo = new T.RingGeometry(1.18, 1.42, 48); ringGeo.rotateX(-Math.PI / 2);
     const ringMat = new T.MeshBasicMaterial({ color: 0xffe2a6, transparent: true, opacity: 0.9, depthWrite: false, side: T.DoubleSide });
@@ -250,115 +264,9 @@
     mesh.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), dir.normalize());
     return mesh;
   }
-  function buildGolfer() {
-    const root = new T.Group(); root.visible = false;
-    const hips = new T.Group(); hips.position.y = 0.9; root.add(hips);
-    const M = {
-      pants: new T.MeshStandardMaterial({ color: 0x1d3d45, roughness: 0.88 }),
-      polo: new T.MeshStandardMaterial({ color: 0xe97956, roughness: 0.82 }),
-      cream: new T.MeshStandardMaterial({ color: 0xf4eee0, roughness: 0.7 }),
-      skin: new T.MeshStandardMaterial({ color: 0xcf956d, roughness: 0.76 }),
-      cap: new T.MeshStandardMaterial({ color: 0x0f3028, roughness: 0.8 }),
-      hair: new T.MeshStandardMaterial({ color: 0x3f2e23, roughness: 0.95 }),
-      steel: new T.MeshStandardMaterial({ color: 0xd8dad8, roughness: 0.28, metalness: 0.75 }),
-      grip: new T.MeshStandardMaterial({ color: 0x262725, roughness: 0.85 }),
-      club: new T.MeshStandardMaterial({ color: 0xbfc4c6, roughness: 0.32, metalness: 0.7 })
-    };
-    // planted legs & shoes
-    [-1, 1].forEach((sx) => {
-      const leg = new T.Mesh(new T.CapsuleGeometry(0.115, 0.66, 4, 8), M.pants);
-      leg.position.set(sx * 0.2, 0.48, 0); leg.scale.z = 0.95; root.add(leg);
-      const shoe = new T.Mesh(new T.BoxGeometry(0.23, 0.13, 0.46), M.cream);
-      shoe.position.set(sx * 0.2, 0.075, -0.07); shoe.castShadow = true; root.add(shoe);
-      const sole = new T.Mesh(new T.BoxGeometry(0.245, 0.035, 0.48), M.cap); sole.position.set(sx * 0.2, 0.018, -0.07); root.add(sole);
-    });
-    // torso
-    const torso = new T.Mesh(new T.CylinderGeometry(0.25, 0.3, 0.62, 14), M.polo);
-    torso.position.y = 0.33; torso.scale.z = 0.68; hips.add(torso);
-    const shoulders = new T.Mesh(new T.CapsuleGeometry(0.155, 0.44, 4, 10), M.polo);
-    shoulders.rotation.z = Math.PI / 2; shoulders.position.y = 0.57; shoulders.scale.z = 1.02; hips.add(shoulders);
-    const belt = new T.Mesh(new T.CylinderGeometry(0.3, 0.3, 0.055, 14), M.cream); belt.position.y = 0.035; belt.scale.z = 0.7; hips.add(belt);
-    const collar = new T.Mesh(new T.TorusGeometry(0.11, 0.028, 6, 12), M.cream); collar.rotation.x = Math.PI / 2; collar.position.set(0, 0.665, 0.01); hips.add(collar);
-    // head & cap
-    const headG = new T.Group(); headG.position.y = 0.88; hips.add(headG);
-    const neck = new T.Mesh(new T.CylinderGeometry(0.075, 0.09, 0.14, 8), M.skin); neck.position.y = -0.08; headG.add(neck);
-    const head = new T.Mesh(new T.SphereGeometry(0.185, 16, 12), M.skin); head.position.y = 0.055; head.scale.set(1, 1.1, 0.98); headG.add(head);
-    const hair = new T.Mesh(new T.SphereGeometry(0.188, 12, 8), M.hair); hair.position.set(0, 0.03, 0.045); hair.scale.set(1.01, 0.95, 0.86); headG.add(hair);
-    const cap = new T.Mesh(new T.SphereGeometry(0.198, 16, 8, 0, TAU, 0, Math.PI * 0.55), M.cap); cap.position.y = 0.1; headG.add(cap);
-    const brim = new T.Mesh(new T.BoxGeometry(0.3, 0.032, 0.23), M.cap); brim.position.set(0, 0.142, -0.19); brim.rotation.x = -0.1; headG.add(brim);
-    const pom = new T.Mesh(new T.SphereGeometry(0.04, 8, 6), M.cream); pom.position.y = 0.3; headG.add(pom);
-    // little ponytail for character
-    const tail = new T.Mesh(new T.CapsuleGeometry(0.055, 0.22, 3, 8), M.hair); tail.position.set(0, 0.02, 0.23); tail.rotation.x = 0.45; headG.add(tail);
-    // arms
-    const arms = new T.Group(); arms.position.set(0, 0.55, 0); hips.add(arms);
-    const hands = new T.Vector3(0.27, -0.44, -0.2);
-    const sL = new T.Vector3(-0.32, 0.02, 0), sR = new T.Vector3(0.32, 0.02, 0);
-    const hL = hands.clone().add(new T.Vector3(-0.055, 0.0, 0.03)), hR = hands.clone().add(new T.Vector3(0.04, 0.0, -0.01));
-    function addArm(sh, hand) {
-      const mid = sh.clone().lerp(hand, 0.52);
-      arms.add(limbBetween(sh, mid, 0.078, M.polo));
-      arms.add(limbBetween(mid, hand, 0.062, M.skin));
-    }
-    addArm(sL, hL); addArm(sR, hR);
-    const hand1 = new T.Mesh(new T.SphereGeometry(0.078, 10, 8), M.skin); hand1.position.copy(hands); hand1.scale.set(1, 1.05, 0.9); arms.add(hand1);
-    const glove = new T.Mesh(new T.SphereGeometry(0.07, 10, 8), M.cream); glove.position.copy(hands).add(new T.Vector3(-0.06, -0.02, 0.03)); arms.add(glove);
-    // club
-    const headPos = new T.Vector3(0.55, -1.39, -0.36);
-    arms.add(limbBetween(hands, headPos, 0.027, M.steel, 6));
-    arms.add(limbBetween(hands.clone().add(new T.Vector3(0.045, 0.09, 0.035)), hands.clone().add(new T.Vector3(-0.035, -0.07, -0.03)), 0.043, M.grip, 8));
-    const headMesh = new T.Mesh(new T.BoxGeometry(0.25, 0.105, 0.17), M.club); headMesh.position.copy(headPos); headMesh.rotation.y = 0.3; arms.add(headMesh);
-    const putterFace = new T.Mesh(new T.BoxGeometry(0.32, 0.035, 0.045), M.club); putterFace.position.set(0, 0.065, 0); putterFace.visible = false; headMesh.add(putterFace);
-    root.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; } });
-    G.scene.add(root);
-    G.golfer = { root, hips, arms, headG, torso, headMesh, putterFace, mats: M, handsLocal: hands };
-  }
-  function advanceSwing(dt) {
-    if (!G.swing.active) return;
-    const gl = G.golfer;
-    G.swing.t += dt;
-    const u = clamp01(G.swing.t / G.swing.dur);
-    const a = u < 0.3 ? lerp(G.swing.startAngle, 0.22, easeOutCubic(u / 0.3)) : lerp(0.22, 1.48, easeOutCubic((u - 0.3) / 0.7));
-    gl.hips.rotation.y = a; gl.hips.rotation.x = lerp(0.075, -0.07, smoothstep(0, 1, u));
-    if (u >= 1) G.swing.active = false;
-  }
   function updateGolfer(dt) {
-    const gl = G.golfer;
-    if (!gl || !G.hole) return;
-    const st = G.state === 'paused' ? G.pausedState : G.state;
-    if (st === 'title' || st === 'boot' || st === 'holed') { gl.root.visible = false; G.golferVisible = false; return; }
-    // While the ball is away the golfer stays exactly where the ball was struck and
-    // finishes the swing — he never travels along with the ball.
-    const ballAway = st === 'flight' || st === 'penalty' || (st === 'landing' && !(G.land && G.land.phase === 'in'));
-    if (ballAway) {
-      gl.root.visible = true; G.golferVisible = true;
-      advanceSwing(dt);
-      return;
-    }
-    gl.root.visible = true; G.golferVisible = true;
-    const h = G.hole, b = G.ball, dir = aimDir(), right = rightOf(dir);
-    const ground = b.pos.y - BALL_R;
-    gl.root.position.set(b.pos.x - right.x * 0.55 - dir.x * 0.35, ground, b.pos.z - right.z * 0.55 - dir.z * 0.35);
-    gl.root.rotation.y = -G.aimYaw;
-    let targetY = 0, targetX = 0.105;
-    if (st === 'charging') { targetY = -1.22 * smoothstep(0.02, 0.74, G.charge.power / 100); targetX = 0.075; }
-    if (G.swing.active) {
-      advanceSwing(dt);
-    } else {
-      const rate = st === 'charging' ? 10 : 6;
-      gl.hips.rotation.y = damp(gl.hips.rotation.y, targetY, rate, dt);
-      gl.hips.rotation.x = damp(gl.hips.rotation.x, targetX, 6, dt);
-    }
-    gl.hips.position.y = 0.9 + Math.sin(G.time * 1.7) * 0.006;
-    gl.headG.rotation.y = Math.sin(G.time * 0.55) * 0.05 + (st === 'charging' ? -0.15 * smoothstep(0.1, 0.8, G.charge.power / 100) : 0);
-    const id = currentClub().id;
-    if (id === 'putter') { gl.headMesh.scale.set(1.15, 0.55, 1.25); gl.putterFace.visible = true; }
-    else {
-      gl.putterFace.visible = false;
-      if (id === 'driver') gl.headMesh.scale.set(1.28, 1.25, 1.22);
-      else if (id === 'wood') gl.headMesh.scale.set(1.08, 1.05, 1.12);
-      else if (id === 'iron') gl.headMesh.scale.set(0.78, 0.8, 0.95);
-      else gl.headMesh.scale.set(0.95, 0.95, 1.2);
-    }
+    // No golfer body: the camera follows the ball directly. Kept as a no-op so the
+    // per-frame call site can stay unchanged.
   }
 
   /* ───────────── Best score & audio toggle ───────────── */
@@ -472,19 +380,31 @@
       ctx.fillStyle = fill; ctx.fill();
     };
     if (h.island) {
-      ctx.fillStyle = '#2a6d80'; ctx.fillRect(0, 0, W, H);
-      for (let i = 0; i < 5; i++) { ctx.strokeStyle = 'rgba(180,225,228,.12)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(0, 60 + i * 88); ctx.bezierCurveTo(100, 40 + i * 88, 240, 90 + i * 88, 360, 62 + i * 88); ctx.stroke(); }
+      ctx.fillStyle = SOLID_COLOR_PALETTE.OCEAN; ctx.fillRect(0, 0, W, H);
       const isl = h.island;
-      ell(0, (isl.teeBack + isl.gapStart) / 2, (isl.teeRight - isl.teeLeft) / 2, (isl.gapStart - isl.teeBack) / 2 + 20, '#587f43');
-      ell(0, (isl.teeBack + isl.gapStart) / 2, (isl.teeRight - isl.teeLeft) / 2 - 7, (isl.gapStart - isl.teeBack) / 2 + 11, '#6f954a');
-      ell(h.gx, h.gt, isl.rx, isl.rt, '#587f43');
-      ell(h.gx, h.gt, isl.rx - 4, isl.rt - 4, '#70984c');
+      ell(0, (isl.teeBack + isl.gapStart) / 2, (isl.teeRight - isl.teeLeft) / 2, (isl.gapStart - isl.teeBack) / 2 + 20, SOLID_COLOR_PALETTE.ROUGH);
+      ell(0, (isl.teeBack + isl.gapStart) / 2, (isl.teeRight - isl.teeLeft) / 2 - 7, (isl.gapStart - isl.teeBack) / 2 + 11, SOLID_COLOR_PALETTE.FAIRWAY_FRINGE);
+      ell(h.gx, h.gt, isl.rx, isl.rt, SOLID_COLOR_PALETTE.ROUGH);
+      ell(h.gx, h.gt, isl.rx - 4, isl.rt - 4, SOLID_COLOR_PALETTE.FAIRWAY_FRINGE);
     } else {
-      ctx.fillStyle = '#5e8645'; ctx.fillRect(0, 0, W, H);
-      const r = mulberry32(h.colorSeed + 13);
-      for (let i = 0; i < 26; i++) { ell(lerp(mi.xMin, mi.xMax, r()), lerp(mi.tMin, mi.tMax, r()), 5 + r() * 16, 8 + r() * 24, r() < 0.5 ? 'rgba(45,85,42,.24)' : 'rgba(160,178,95,.18)'); }
+      ctx.fillStyle = SOLID_COLOR_PALETTE.ROUGH; ctx.fillRect(0, 0, W, H);
     }
-    // fairway
+    // optional flower field meadow
+    if (h.def.flowerField) {
+      const ff = h.def.flowerField;
+      ell(ff.x, ff.t, ff.rx, ff.rt, SOLID_COLOR_PALETTE.FLOWER_FIELD_GROUND);
+      const ffRng = mulberry32(ff.seed + 31);
+      const cssColors = FLOWER_FIELD_SETTINGS.BLOSSOM_COLORS_CSS;
+      for (let i = 0; i < 24; i++) {
+        const angle = ffRng() * TAU;
+        const dist = Math.sqrt(ffRng()) * 0.88;
+        ctx.fillStyle = cssColors[Math.floor(ffRng() * cssColors.length)];
+        ctx.beginPath();
+        ctx.arc(X(ff.x + Math.cos(angle) * ff.rx * dist), Y(ff.t + Math.sin(angle) * ff.rt * dist), 2.3, 0, TAU);
+        ctx.fill();
+      }
+    }
+    // fairway (solid flat layers)
     if (!h.def.noFairway) {
       const trace = (extra, fill) => {
         ctx.beginPath(); let first = true;
@@ -495,35 +415,27 @@
         for (let t = h.gt; t >= h.def.fwStart - 2; t -= 5) ctx.lineTo(X(h.centerX(t) + h.fwHalf(t) + extra), Y(t));
         ctx.closePath(); ctx.fillStyle = fill; ctx.fill();
       };
-      trace(4.5, '#71984c'); trace(0, '#9ebf62');
-      // soft mowing bands
-      ctx.save(); ctx.beginPath(); let first = true;
-      for (let t = h.def.fwStart - 2; t <= h.gt; t += 5) { const px = X(h.centerX(t) - h.fwHalf(t)); first ? ctx.moveTo(px, Y(t)) : ctx.lineTo(px, Y(t)); first = false; }
-      for (let t = h.gt; t >= h.def.fwStart - 2; t -= 5) ctx.lineTo(X(h.centerX(t) + h.fwHalf(t)), Y(t));
-      ctx.closePath(); ctx.clip();
-      for (let t = mi.tMin, k = 0; t < mi.tMax; t += 14, k++) { if (k % 2 === 0) { ctx.fillStyle = 'rgba(255,255,225,.085)'; ctx.fillRect(0, Y(t + 14), W, Y(t) - Y(t + 14)); } }
-      ctx.restore();
+      trace(4.5, SOLID_COLOR_PALETTE.FAIRWAY_FRINGE); trace(0, SOLID_COLOR_PALETTE.FAIRWAY);
     }
-    // creeks & ponds
+    // creeks & ponds (solid flat fills)
     h.creeks.forEach((cr) => {
-      ctx.strokeStyle = '#4e9bad'; ctx.lineCap = 'round'; ctx.lineWidth = Math.max(4, 10);
+      ctx.strokeStyle = SOLID_COLOR_PALETTE.WATER_SURFACE; ctx.lineCap = 'round'; ctx.lineWidth = 10;
       ctx.beginPath(); let first = true;
       for (let x = h.centerX(cr.t) - 58; x <= h.centerX(cr.t) + 58; x += 4) { const px = X(x), py = Y(h.creekT(cr, x)); first ? ctx.moveTo(px, py) : ctx.lineTo(px, py); first = false; }
       ctx.stroke();
-      ctx.strokeStyle = 'rgba(160,220,225,.35)'; ctx.lineWidth = 2; ctx.stroke();
     });
-    h.ponds.forEach((p) => { ell(p.x, p.t, p.rx + 2, p.rt + 2, '#4a91a0'); ell(p.x, p.t, p.rx, p.rt, '#3d8ca0'); ell(p.x - p.rx * 0.2, p.t - p.rt * 0.2, p.rx * 0.45, p.rt * 0.45, 'rgba(140,210,218,.35)'); });
-    // green complex
-    ell(h.gx, h.gt, h.green.rx * 1.26, h.green.rt * 1.28, '#82a953');
-    ell(h.gx, h.gt, h.green.rx * 1.08, h.green.rt * 1.1, '#93b65d');
-    ell(h.gx, h.gt, h.green.rx, h.green.rt, '#c9e082');
-    // bunkers
-    h.bunkers.forEach((b) => { ell(b.x, b.t, b.rx, b.rt, '#ecd8ad'); ell(b.x - b.rx * 0.12, b.t - b.rt * 0.1, b.rx * 0.74, b.rt * 0.74, '#f6e7c5'); });
-    // tee complex
-    ell(0, 0, 5.3, 8.2, '#7fa653'); ell(0, 0, 4.3, 6.9, '#a5c76c');
-    // decorative tiny trees (static dots outside fairway)
+    h.ponds.forEach((p) => { ell(p.x, p.t, p.rx + 2, p.rt + 2, SOLID_COLOR_PALETTE.WATER_BANK); ell(p.x, p.t, p.rx, p.rt, SOLID_COLOR_PALETTE.WATER_SURFACE); });
+    // green complex (solid flat layers)
+    ell(h.gx, h.gt, h.green.rx * 1.26, h.green.rt * 1.28, SOLID_COLOR_PALETTE.GREEN_FRINGE);
+    ell(h.gx, h.gt, h.green.rx * 1.08, h.green.rt * 1.1, SOLID_COLOR_PALETTE.GREEN_COLLAR);
+    ell(h.gx, h.gt, h.green.rx, h.green.rt, SOLID_COLOR_PALETTE.GREEN);
+    // bunkers (solid flat layers)
+    h.bunkers.forEach((b) => { ell(b.x, b.t, b.rx, b.rt, SOLID_COLOR_PALETTE.BUNKER_RIM); ell(b.x - b.rx * 0.12, b.t - b.rt * 0.1, b.rx * 0.74, b.rt * 0.74, SOLID_COLOR_PALETTE.BUNKER_SAND); });
+    // tee complex (solid flat layers)
+    ell(0, 0, 5.3, 8.2, SOLID_COLOR_PALETTE.TEE_FRINGE); ell(0, 0, 4.3, 6.9, SOLID_COLOR_PALETTE.TEE);
+    // decorative tiny trees (static solid dots outside fairway)
     if (h.trees && h.trees.length) {
-      ctx.fillStyle = 'rgba(32,74,45,.55)';
+      ctx.fillStyle = SOLID_COLOR_PALETTE.TREE_DOT;
       for (let i = 0; i < h.trees.length; i += 3) {
         const tr = h.trees[i], px = X(tr.x), py = Y(tr.t);
         if (px < 0 || px > W || py < 0 || py > H) continue;
@@ -902,7 +814,7 @@
     aim.dots.visible = true; aim.ring.visible = true;
     const danger = !!sim.hazard;
     const col = danger ? 0xff8361 : (club.id === 'putter' ? 0xfff1cf : 0xffe0a0);
-    aim.dotMat.color.setHex(danger ? 0xff9a7b : 0xfff0c8);
+    aim.dotMat.color.setHex(danger ? 0xff8361 : 0xffffff);
     aim.ringMat.color.setHex(col); aim.beamMat.color.setHex(col);
     aim.ring.position.set(sim.landX, sim.landY + 0.10, -sim.landT);
     const sc = sim.putt ? 0.55 : clamp(0.95 + sim.carry * 0.0045, 0.95, 2.15);
@@ -984,7 +896,11 @@
     // Smooth the camera's offset from the ball (not its world position) so it stays locked to the ball
     // at speed and orbits around it cleanly, even while the ball is flying or running.
     if (!G.cam.flyInit) {
-      G.cam.flyOff.copy(G.cam.pos).sub(b.pos); G.cam.flyLookOff.copy(G.cam.look).sub(b.pos); G.cam.flyInit = true;
+      // Start from a ball-centered offset rather than the aim camera's, so the chase framing
+      // and the orbit pivot are centred on the ball from the first frame of flight.
+      G.cam.flyOff.set(0, 4.5, -13.4);
+      G.cam.flyLookOff.set(0, 0.6, 3.8);
+      G.cam.flyInit = true;
     }
     G.cam.flyOff.lerp(desOff, 1 - Math.exp(-(rolling ? 5.2 : 6.2) * dt));
     G.cam.flyLookOff.lerp(desLookOff, 1 - Math.exp(-8 * dt));
@@ -1051,7 +967,7 @@
     G.holeIndex = 2; G.scene.add(G.hole.group);
     G.round.started = false; G.finalInfo = null;
     G.ball.mesh.visible = false; G.ball.blob.visible = false; G.ball.trail.visible = false; G.ball.moving = false;
-    G.golfer.root.visible = false; clearAimVisuals();
+    clearAimVisuals();
     G.state = 'title'; G.stateTime = 0; G.titleTime = 0;
     dom.title.classList.add('is-active');
     dom.hud.classList.remove('is-live'); dom.hud.classList.add('is-hidden'); dom.touchControls.classList.remove('is-live');
@@ -1062,6 +978,35 @@
     if (best) { dom.titleBest.textContent = formatRel(best.diff); const span = dom.titleBest.parentElement.querySelector('span'); if (span) span.textContent = 'Best round · ' + best.total + ' strokes'; }
     else { dom.titleBest.textContent = '—'; const span = dom.titleBest.parentElement.querySelector('span'); if (span) span.textContent = 'Your best round'; }
     updateHoleFromTitleCamera();
+  }
+  // Smoothly blend the whole scene (sky, ocean, lights, exposure, fog) toward night.
+  function applyNight(dt) {
+    const target = G.nightTarget;
+    G.nightAmount = damp01(G.nightAmount, target, NIGHT_RATE, dt);
+    const n = G.nightAmount;
+    if (G.hole && G.hole.setNight) G.hole.setNight(n);
+    if (G.sky && G.sky.setNight) G.sky.setNight(n, NIGHT_RATE, dt);
+    if (G.renderer) G.renderer.toneMappingExposure = 1.05 + (0.72 - 1.05) * n;
+    G.hemi.intensity = damp(G.hemi.intensity, 1.12 - 0.42 * n, NIGHT_RATE, dt);
+    G.nightHemi.intensity = 0.85 * n;
+    G.sun.intensity = damp(G.sun.intensity, 2.35 - 2.35 * n, NIGHT_RATE, dt);
+    G.nightSun.intensity = 1.25 * n;
+    G.nightMoon.intensity = 1.5 * n;
+    G.scene.fog.color.setHex(0x0a1420).lerp(new T.Color(0x9fb3c8), 1 - n);
+    G.scene.fog.near = damp(G.scene.fog.near, 230 - 90 * n, NIGHT_RATE, dt);
+    G.scene.fog.far = damp(G.scene.fog.far, 1020 - 340 * n, NIGHT_RATE, dt);
+    document.body.classList.toggle('is-night', n > 0.5);
+  }
+  // Flip between day and night; the sun logo morphs into a moon via CSS + sky light.
+  function toggleNight() {
+    G.nightTarget = G.nightTarget > 0.5 ? 0 : 1;
+    if (dom.sunLogo) dom.sunLogo.classList.toggle('is-night', G.nightTarget > 0.5);
+    if (G.audio) G.audio.ui();
+    updateNightToggle();
+  }
+  function updateNightToggle() {
+    const night = G.nightTarget > 0.5;
+    if (dom.sunLogo) dom.sunLogo.setAttribute('aria-label', night ? 'Switch to daytime' : 'Switch to night');
   }
   function updateHoleFromTitleCamera() {
     const pose = titleCameraPose(0); G.cam.pos.copy(pose.pos); G.cam.look.copy(pose.look); G.cam.fov = pose.fov; applyCamera();
@@ -1113,7 +1058,7 @@
     if (dom.canvas) dom.canvas.classList.remove('is-orbiting');
     G.swing.active = false; G.swing.t = 0; G.penaltyTimer = 0; G.holedTimer = 0; G.holedAnim = 0; G.previewKey = ''; G.preview = null;
     G.ball.trailPts = []; G.ball.trail.visible = false; G.ball.trailDirty = true;
-    G.golfer.hips.rotation.set(0.105, 0, 0); G.golfer.root.visible = true;
+    // No golfer body: the camera is the only visible character and follows the ball.
     clearAimVisuals(); placeBall(0, 0);
     dom.powerWrap.classList.remove('is-charging', 'is-pure'); dom.holeIntro.classList.remove('is-show'); dom.toast.classList.remove('is-show');
     updateAimBase(); updateHoleHud(); updateLieHud(); renderMinimapBase(); updateWindHud(); updateClubHud(); updatePowerUI(0);
@@ -1146,7 +1091,7 @@
     if (!G.audio.ctx) { G.audio.init(); updateSoundUI(); }
     G.state = 'charging'; G.stateTime = 0; G.charge = { power: 0, dir: 1, active: true, pure: false, source: source || 'mouse' };
     G.previewKey = ''; dom.powerWrap.classList.add('is-charging'); setHint('Release in the gold window to stripe it', true);
-    updatePowerUI(0); updatePreview(true); G.golfer.hips.rotation.x = 0.08;
+    updatePowerUI(0); updatePreview(true);
     try { G.audio.chargeStart && G.audio.chargeStart(); } catch (e) { /* optional */ }
   }
   function cancelCharge() {
@@ -1224,10 +1169,10 @@
     b.vel.set(launch.vx, launch.vy, launch.vz); b.airborne = !launch.putt; b.moving = true;
     if (!launch.putt) b.pos.y = h.heightAt(b.pos.x, -b.pos.z) + BALL_R;
     G.holeStrokes++; G.shot.time = 0; G.shot.bounces = 0; G.shot.treeCooldown = 0; G.shot.power = power; G.shot.pure = pure; G.shot.clubId = club.id; G.shot.firstBounce = false; G.shot.bounceCount = 0; G.shot.hazardAt = null;
-    G.swing.active = true; G.swing.t = 0; G.swing.startAngle = G.golfer.hips.rotation.y; G.swing.dur = club.id === 'putter' ? 0.46 : 0.6;
+    G.swing.active = true; G.swing.t = 0; G.swing.startAngle = 0; G.swing.dur = club.id === 'putter' ? 0.46 : 0.6;
     G.swing.power = power;
     G.state = 'flight'; G.stateTime = 0; G.charge.power = 0; G.charge.active = false;
-    clearAimVisuals(); G.previewKey = ''; G.ball.trailPts = []; G.ball.trailDirty = true; G.ball.trailTimer = 0; G.ball.trail.visible = false; G.cam.flyDir.copy(aimDir());
+    clearAimVisuals(); G.previewKey = ''; G.ball.trailPts = [{ x: b.pos.x, y: b.pos.y, z: b.pos.z }]; G.ball.trailDirty = true; G.ball.trailTimer = 0; G.ball.trail.visible = false; G.cam.flyDir.copy(aimDir());
     // Every shot starts with the chase camera square behind the ball; drag to orbit from there.
     G.cam.orbitYaw = 0; G.cam.orbitPitch = 0; G.cam.orbitDrag = null; G.cam.flyInit = false; if (dom.canvas) dom.canvas.classList.remove('is-orbiting');
     updatePowerUI(0); dom.powerWrap.classList.remove('is-charging', 'is-pure');
@@ -1259,6 +1204,34 @@
     if (b.pos.y < h.pinY + 1.15) {
       if (distp < PHYSICS_SETTINGS.CUP_CAPTURE_RADIUS_YARDS && sp3 < PHYSICS_SETTINGS.CUP_CAPTURE_MAX_SPEED) { holeOut(); return; }
       if (distp < PHYSICS_SETTINGS.CUP_DEAD_CENTER_RADIUS_YARDS && sp3 < PHYSICS_SETTINGS.CUP_DEAD_CENTER_MAX_SPEED) { holeOut(); return; }
+    }
+
+    // Flagpole: a thin vertical cylinder at the pin. If the ball overlaps the pole's footprint
+    // and is below its top, shove it horizontally out and damp vertical motion.
+    {
+      const pdx = b.pos.x - h.pinX, pdt = t - h.pinT;
+      const pd2 = pdx * pdx + pdt * pdt;
+      const poleR = PHYSICS_SETTINGS.FLAGPOLE_RADIUS_YARDS, poleR2 = poleR * poleR;
+      const poleTop = h.pinY + PHYSICS_SETTINGS.FLAGPOLE_HEIGHT_YARDS;
+      if (pd2 < poleR2 && b.pos.y < poleTop && b.pos.y > h.pinY - BALL_R) {
+        const pd = Math.sqrt(pd2), push = 0.18;
+        if (pd < 0.001) { b.pos.x += poleR; b.pos.z += 0.001; }
+        else {
+          const nx = pdx / pd, nt = pdt / pd;
+          b.pos.x = h.pinX + nx * (poleR + BALL_R);
+          b.pos.z = h.pinT + nt * (poleR + BALL_R);
+          b.pos.y = Math.min(b.pos.y, Math.max(h.pinY, b.pos.y));
+          const vn = b.vel.x * nx + b.vel.z * nt;
+          if (vn < 0) { b.vel.x -= 1.6 * vn * nx; b.vel.z -= 1.6 * vn * nt; }
+          b.vel.y = Math.abs(b.vel.y) * 0.3;
+        }
+        if (G.shot.treeCooldown <= 0) {
+          spawnParticles(new T.Vector3(b.pos.x, b.pos.y, b.pos.z), 8, { colors: [0xf0bb68, 0xf5f0e2], speed: 2.4, up: 1.8, life: 0.6, grav: 6 });
+          A.sand();
+          showToast('Flagpole!', 'bad', 1200);
+        }
+        G.shot.treeCooldown = PHYSICS_SETTINGS.TREE_HIT_COOLDOWN_SECONDS;
+      }
     }
 
     // Hazard checks
@@ -1351,15 +1324,10 @@
     const h = G.hole, b = G.ball;
     b.airborne = false; b.vel.set(0, 0, 0); b.moving = false;
     b.pos.y = h.heightAt(b.pos.x, -b.pos.z) + BALL_R; b.mesh.position.copy(b.pos);
-    const t = -b.pos.z, surf = h.surfaceAt(b.pos.x, t), S = SURFS[surf] || SURFS.rough, d = distToPin();
+    const t = -b.pos.z;
     b.lastSafe = { x: b.pos.x, t };
     G.pathPts.push({ x: b.pos.x, t });
     G.ball.trail.visible = false;
-    let text, type = '';
-    if (surf === 'green') { text = 'On the green · ' + Math.max(1, Math.round(d * 3)) + ' ft to go'; type = 'good'; }
-    else if (surf === 'sand') { text = G.holeStrokes === 1 ? 'Plugged in the bunker' : 'In the bunker'; type = 'bad'; }
-    else if (surf === 'fairway' || surf === 'tee') { text = (G.holeStrokes === 1 ? 'Fairway found' : 'Fairway') + ' · ' + Math.round(d) + ' yd to pin'; type = G.holeStrokes === 1 ? 'good' : ''; }
-    else { text = 'Rough · ' + Math.round(d) + ' yd to pin'; }
     // Hold on the resting ball, dip to black, then reveal the golfer standing beside it.
     startTransition({
       pre: TIMING_AND_FX_SETTINGS.TRANSITION_PRE_HOLD_SECONDS,
@@ -1367,7 +1335,6 @@
       inDur: TIMING_AND_FX_SETTINGS.TRANSITION_FADE_IN_SECONDS,
       keepCamera: (dt) => updateFlightCamera(dt),
       hint: 'Ball at rest',
-      toast: text, type: type, toastMs: TIMING_AND_FX_SETTINGS.DEFAULT_TOAST_MS,
       setup: () => { beginAim(true); }
     });
   }
@@ -1698,6 +1665,21 @@
 
   /* ───────────── Input ───────────── */
   function bindInput() {
+    // Title screen: the sun logo toggles night/day, and a word in "a golf game" gets knocked over.
+    if (dom.sunLogo) {
+      dom.sunLogo.addEventListener('click', (e) => { e.preventDefault(); toggleNight(); });
+      dom.sunLogo.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleNight(); }
+      });
+    }
+    document.querySelectorAll('.title-word').forEach((word) => {
+      word.addEventListener('click', () => {
+        if (G.audio) G.audio.ui();
+        word.classList.remove('is-knocked');
+        void word.offsetWidth; // restart the animation if clicked again
+        word.classList.add('is-knocked');
+      });
+    });
     window.addEventListener('pointermove', (e) => {
       if (G.state !== 'aim' && G.state !== 'charging') return;
       if (G.mapOpen || modalOpen() || dom.title.classList.contains('is-active')) { G.lastPointerX = 0; return; }
@@ -1880,6 +1862,7 @@
       G.time += dt; G.stateTime += dt;
       if (G.hole.update) G.hole.update(G.time, dt);
       if (G.sky) G.sky.material.uniforms.uTime.value = G.time;
+      applyNight(dt);
       updateParticles(dt); updateWindMotes(dt);
       if (A) A.update();
     }
@@ -1960,6 +1943,7 @@
           initScene();
           A = new window.GolfAudio(); G.audio = A;
           bindInput(); updateSoundUI();
+          updateNightToggle();
           enterTitle();
           G.last = performance.now();
           requestAnimationFrame(frame);

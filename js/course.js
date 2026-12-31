@@ -2,7 +2,13 @@
 (function () {
   'use strict';
   const T = window.THREE;
-  const { COURSE_SETTINGS, PHYSICS_SETTINGS } = window.GolfConfig;
+  const {
+    COURSE_SETTINGS,
+    PHYSICS_SETTINGS,
+    FLOWER_FIELD_SETTINGS,
+    SOLID_COLOR_PALETTE,
+    ENVIRONMENT_DETAIL_SETTINGS
+  } = window.GolfConfig;
   const { HOLES, CLUBS, clamp, lerp, smoothstep, TAU, mulberry32, sampleCurve } = window.GolfData;
 
   const SUN_DIR = new T.Vector3(
@@ -16,6 +22,7 @@
   const X_MIN = COURSE_SETTINGS.WORLD_MIN_X_YARDS;
   const X_MAX = COURSE_SETTINGS.WORLD_MAX_X_YARDS;
   const T_MIN = COURSE_SETTINGS.WORLD_MIN_T_YARDS;
+  const damp01 = (cur, target, rate, dt) => target + (cur - target) * Math.exp(-rate * dt);
 
   /* ───────────── Ocean & sky shaders ───────────── */
   const oceanVert = `
@@ -24,7 +31,12 @@
     varying float vViewDist;
     varying float vWave;
     float waveH(vec2 p){
-      return sin(p.x*.055 + uTime*.9)*.26 + sin(p.y*.07 - uTime*.7)*.20 + sin((p.x+p.y)*.11 + uTime*1.25)*.11;
+      float w1 = sin(p.x * 0.048 + p.y * 0.018 + uTime * 1.05) * 0.52;
+      float w2 = sin(p.y * 0.068 - p.x * 0.025 - uTime * 0.85) * 0.38;
+      float w3 = sin((p.x - p.y * 1.2) * 0.115 + uTime * 1.55) * 0.22;
+      float w4 = sin((p.x * 0.7 + p.y * 0.9) * 0.21 - uTime * 2.1) * 0.11;
+      float w5 = cos(p.x * 0.31 - p.y * 0.19 + uTime * 2.6) * 0.06;
+      return w1 + w2 + w3 + w4 + w5;
     }
     void main(){
       vec3 p = position;
@@ -40,34 +52,42 @@
     uniform float uTime;
     uniform vec3 uSunDir;
     uniform vec3 uFogColor;
+    uniform float uNight;
     varying vec3 vWorld;
     varying float vViewDist;
     varying float vWave;
     float waveH(vec2 p){
-      return sin(p.x*.055 + uTime*.9)*.26 + sin(p.y*.07 - uTime*.7)*.20 + sin((p.x+p.y)*.11 + uTime*1.25)*.11;
+      float w1 = sin(p.x * 0.048 + p.y * 0.018 + uTime * 1.05) * 0.52;
+      float w2 = sin(p.y * 0.068 - p.x * 0.025 - uTime * 0.85) * 0.38;
+      float w3 = sin((p.x - p.y * 1.2) * 0.115 + uTime * 1.55) * 0.22;
+      float w4 = sin((p.x * 0.7 + p.y * 0.9) * 0.21 - uTime * 2.1) * 0.11;
+      float w5 = cos(p.x * 0.31 - p.y * 0.19 + uTime * 2.6) * 0.06;
+      return w1 + w2 + w3 + w4 + w5;
     }
     void main(){
-      float e = 1.1;
+      float e = 0.85;
       float hl = waveH(vWorld.xz + vec2(-e, 0.0));
       float hr = waveH(vWorld.xz + vec2( e, 0.0));
       float hd = waveH(vWorld.xz + vec2(0.0, -e));
       float hu = waveH(vWorld.xz + vec2(0.0,  e));
-      vec3 n = normalize(vec3(hl - hr, 2.0 * e, hd - hu));
+      vec3 n = normalize(vec3(hl - hr, 1.8 * e, hd - hu));
       vec3 V = normalize(cameraPosition - vWorld);
-      float fres = pow(1.0 - clamp(dot(V, n), 0.0, 1.0), 3.0);
-      vec3 deep = vec3(.035, .24, .31);
-      vec3 shallow = vec3(.12, .46, .49);
-      vec3 col = mix(deep, shallow, clamp(vWave * .9 + .45, 0.0, 1.0));
-      col = mix(col, vec3(.56, .73, .79), fres * .62);
+      float fres = pow(1.0 - clamp(dot(V, n), 0.0, 1.0), 2.8);
+      vec3 deep = vec3(.03, .22, .30);
+      vec3 shallow = vec3(.14, .49, .53);
+      vec3 col = mix(deep, shallow, clamp(vWave * .65 + .48, 0.0, 1.0));
+      col = mix(col, vec3(.58, .76, .82), fres * .64);
       vec3 R = reflect(-uSunDir, n);
       float sd = max(dot(R, V), 0.0);
-      col += vec3(1.0, .76, .48) * (pow(sd, 140.0) * 1.5 + pow(sd, 700.0) * 2.0);
-      float crest = smoothstep(.47, .60, vWave + .045 * sin(vWorld.x * .37 + uTime * 1.4));
-      col = mix(col, vec3(.82, .9, .88), crest * .16);
+      col += vec3(1.0, .78, .50) * (pow(sd, 110.0) * 1.6 + pow(sd, 620.0) * 2.1);
+      float foamNoise = 0.09 * sin(vWorld.x * 0.39 + uTime * 1.7) * cos(vWorld.z * 0.29 - uTime * 1.3);
+      float crest = smoothstep(.52, .88, vWave + foamNoise);
+      col = mix(col, vec3(.88, .94, .93), crest * .34);
       col = mix(col, uFogColor, smoothstep(220.0, 1080.0, vViewDist));
+      col = mix(col, vec3(.03, .07, .13), uNight * .85);
+      col += vec3(1.0, .80, .50) * pow(sd, 900.0) * 1.6 * (1.0 - uNight);
       gl_FragColor = vec4(col, 1.0);
     }`;
-
   const skyVert = `
     varying vec3 vDir;
     void main(){
@@ -77,6 +97,7 @@
   const skyFrag = `
     uniform float uTime;
     uniform vec3 uSunDir;
+    uniform float uNight;
     varying vec3 vDir;
     float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
     float noise(vec2 p){
@@ -111,22 +132,35 @@
         col = mix(col, cloudCol, cloud * .72);
       }
       if (h < .0) col = mix(horizon, vec3(.74, .77, .74), smoothstep(0.0, -.22, h));
+      vec3 nightHorizon = vec3(.10, .15, .26);
+      vec3 nightMid = vec3(.05, .09, .18);
+      vec3 nightZenith = vec3(.01, .02, .06);
+      col = mix(col, nightHorizon, smoothstep(-.06, .10, h) * uNight);
+      col = mix(col, nightMid, smoothstep(.02, .40, h) * uNight);
+      col = mix(col, nightZenith, smoothstep(.30, .92, h) * uNight);
+      col += vec3(1.0, .82, .55) * (pow(sd, 4.0) * .16 + pow(sd, 180.0) * .75) * uNight;
+      col += vec3(.62, .72, 1.0) * smoothstep(.86, 1.0, h) * .5 * uNight;
       gl_FragColor = vec4(col, 1.0);
     }`;
 
   function createOceanMaterial() {
     return new T.ShaderMaterial({
-      uniforms: { uTime: { value: 0 }, uSunDir: { value: SUN_DIR.clone() }, uFogColor: { value: FOG_COLOR.clone() } },
+      uniforms: { uTime: { value: 0 }, uSunDir: { value: SUN_DIR.clone() }, uFogColor: { value: FOG_COLOR.clone() }, uNight: { value: 0 } },
       vertexShader: oceanVert, fragmentShader: oceanFrag, toneMapped: false
     });
   }
   function createSky() {
+    const uniforms = { uTime: { value: 0 }, uSunDir: { value: SUN_DIR.clone() }, uNight: { value: 0 } };
     const mesh = new T.Mesh(new T.SphereGeometry(1700, 40, 24), new T.ShaderMaterial({
-      uniforms: { uTime: { value: 0 }, uSunDir: { value: SUN_DIR.clone() } },
+      uniforms,
       vertexShader: skyVert, fragmentShader: skyFrag, side: T.BackSide, depthWrite: false, fog: false, toneMapped: false
     }));
     mesh.frustumCulled = false;
     mesh.renderOrder = -10;
+    mesh.setNight = (amount, rate, dt) => {
+      uniforms.uNight.value = damp01(uniforms.uNight.value, amount, rate, dt);
+      return uniforms.uNight.value;
+    };
     return mesh;
   }
 
@@ -181,7 +215,13 @@
       const baseX = h.from === 'green' ? gx : centerX(t);
       return { ...h, x: baseX + (h.dx || 0), t };
     };
-    const bunkers = (def.bunkers || []).map(resolve).map(b => ({ ...b, depth: b.depth || 0.42 }));
+    const bunkers = (def.bunkers || []).map(resolve).map((b) => ({
+      ...b,
+      depth: Math.max(
+        ENVIRONMENT_DETAIL_SETTINGS.BUNKER_MIN_DEPTH_YARDS,
+        (b.depth || 0.42) * ENVIRONMENT_DETAIL_SETTINGS.BUNKER_DEPTH_MULTIPLIER
+      )
+    }));
     const ponds = (def.ponds || []).map(resolve).map(p => ({ ...p, waterY: baseElev(p.t) - 0.45 }));
     const creeks = (def.creeks || []).map(c => ({ ...c, hw: c.w / 2, waterY: baseElev(c.t) - 0.40 }));
     const creekT = (c, x) => c.t + c.amp * Math.sin(x * c.freq + c.phase);
@@ -222,13 +262,13 @@
         const dt = Math.abs(t - creekT(c, x));
         if (dt < c.hw + 4.6) h -= 1.5 * (1 - smoothstep(c.hw * 0.35, c.hw + 4.6, dt));
       }
-      // Bunkers
+      // Bunkers (deepened visible sandpits with a steeper inner wall and raised turf lip)
       for (let i = 0; i < bunkers.length; i++) {
         const b = bunkers[i];
         const bd = Math.sqrt(Math.pow((x - b.x) / b.rx, 2) + Math.pow((t - b.t) / b.rt, 2));
-        if (bd < 1.4) {
-          h -= b.depth * (1 - smoothstep(0.52, 1.07, bd));
-          h += 0.13 * Math.exp(-Math.pow((bd - 1.10) / 0.09, 2));
+        if (bd < 1.45) {
+          h -= b.depth * (1 - smoothstep(0.32, 0.98, bd));
+          h += ENVIRONMENT_DETAIL_SETTINGS.BUNKER_LIP_HEIGHT_YARDS * Math.exp(-Math.pow((bd - 1.08) / 0.10, 2));
         }
       }
 
@@ -316,22 +356,17 @@
     const ry = (r) => r / T_LEN * H;
     const rng = mulberry32(rngSeed);
 
-    // 1 — rough base
-    ctx.fillStyle = '#5e843e'; ctx.fillRect(0, 0, W, H);
-    for (let i = 0; i < 110; i++) {
-      const x = lerp(X_MIN, X_MAX, rng()), t = lerp(T_MIN, tMax, rng());
-      ctx.fillStyle = rng() < 0.5 ? 'rgba(45,82,36,.13)' : 'rgba(148,160,82,.11)';
-      ctx.beginPath(); ctx.ellipse(px(x), py(t), rx(8 + rng() * 34), ry(8 + rng() * 34), rng() * 3, 0, TAU); ctx.fill();
-    }
-    for (let i = 0; i < 3400; i++) {
-      const x = lerp(X_MIN, X_MAX, rng()), t = lerp(T_MIN, tMax, rng());
-      const r = rng();
-      ctx.fillStyle = r < 0.5 ? 'rgba(38,74,33,.22)' : (r < 0.8 ? 'rgba(168,173,95,.25)' : 'rgba(96,130,62,.3)');
-      const s = 1 + rng() * 2.2;
-      ctx.fillRect(px(x), py(t), s, s * 1.6);
+    // 1 — minimalist solid-color rough base
+    ctx.fillStyle = SOLID_COLOR_PALETTE.ROUGH; ctx.fillRect(0, 0, W, H);
+
+    // Optional meadow patch under a randomly generated flower field
+    if (def.flowerField) {
+      const ff = def.flowerField;
+      ctx.fillStyle = SOLID_COLOR_PALETTE.FLOWER_FIELD_GROUND;
+      ctx.beginPath(); ctx.ellipse(px(ff.x), py(ff.t), rx(ff.rx), ry(ff.rt), 0, 0, TAU); ctx.fill();
     }
 
-    // 2 — fairway surrounds + fairway with mowing stripes
+    // 2 — fairway surrounds + solid-color fairway
     function traceFairway(extra) {
       ctx.beginPath();
       let first = true;
@@ -343,24 +378,11 @@
       ctx.closePath();
     }
     if (!def.noFairway) {
-      traceFairway(5.2); ctx.fillStyle = '#6d9345'; ctx.fill();
-      traceFairway(0); ctx.fillStyle = '#8aac50'; ctx.fill();
-      ctx.save(); traceFairway(0); ctx.clip();
-      for (let t = T_MIN, k = 0; t < tMax; t += 7.5, k++) {
-        ctx.fillStyle = k % 2 ? 'rgba(166,192,98,.38)' : 'rgba(97,133,60,.24)';
-        ctx.fillRect(0, py(t), W, py(t + 7.5) - py(t));
-      }
-      // subtle longitudinal grain
-      for (let i = 0; i < 260; i++) {
-        const t = lerp(def.fwStart, gt, rng()); const cx = centerX(t); const hw = fwHalf(t);
-        const x = cx + (rng() * 2 - 1) * hw;
-        ctx.fillStyle = rng() < 0.5 ? 'rgba(60,100,45,.12)' : 'rgba(210,222,150,.13)';
-        ctx.fillRect(px(x), py(t), 2 + rng() * 3, ry(1.5 + rng() * 5));
-      }
-      ctx.restore();
+      traceFairway(5.2); ctx.fillStyle = SOLID_COLOR_PALETTE.FAIRWAY_FRINGE; ctx.fill();
+      traceFairway(0); ctx.fillStyle = SOLID_COLOR_PALETTE.FAIRWAY; ctx.fill();
     }
 
-    // 3 — cart path (not on the island or par 3s)
+    // 3 — cart path (solid flat ribbon; not on the island or par 3s)
     if (!def.noFairway && !def.island) {
       ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
       const pathPts = [];
@@ -369,20 +391,17 @@
         pathPts.push([centerX(t) + fwHalf(t) + 6.2 + 1.4 * Math.sin(t * 0.028 + index), t]);
       }
       const trace = () => { ctx.beginPath(); pathPts.forEach((p, i) => i ? ctx.lineTo(px(p[0]), py(p[1])) : ctx.moveTo(px(p[0]), py(p[1]))); };
-      trace(); ctx.strokeStyle = 'rgba(92,86,58,.35)'; ctx.lineWidth = rx(4.4); ctx.stroke();
-      trace(); ctx.strokeStyle = '#cdbb97'; ctx.lineWidth = rx(3.2); ctx.stroke();
-      trace(); ctx.strokeStyle = 'rgba(244,233,205,.35)'; ctx.lineWidth = rx(1.7); ctx.stroke();
+      trace(); ctx.strokeStyle = SOLID_COLOR_PALETTE.CART_PATH_EDGE; ctx.lineWidth = rx(4.2); ctx.stroke();
+      trace(); ctx.strokeStyle = SOLID_COLOR_PALETTE.CART_PATH; ctx.lineWidth = rx(3.0); ctx.stroke();
       ctx.restore();
     }
 
-    // 4 — ponds & creeks (banks painted into the terrain; 3D water sits above)
+    // 4 — ponds & creeks (solid flat banks and water)
     ponds.forEach((p) => {
-      ctx.fillStyle = '#6d7745';
+      ctx.fillStyle = SOLID_COLOR_PALETTE.WATER_BANK;
       ctx.beginPath(); ctx.ellipse(px(p.x), py(p.t), rx(p.rx + 2.6), ry(p.rt + 2.6), 0, 0, TAU); ctx.fill();
-      ctx.fillStyle = '#2c8596';
+      ctx.fillStyle = SOLID_COLOR_PALETTE.WATER_SURFACE;
       ctx.beginPath(); ctx.ellipse(px(p.x), py(p.t), rx(p.rx + 1.1), ry(p.rt + 1.1), 0, 0, TAU); ctx.fill();
-      ctx.fillStyle = 'rgba(110,190,195,.28)';
-      ctx.beginPath(); ctx.ellipse(px(p.x), py(p.t), rx(p.rx * 0.62), ry(p.rt * 0.62), 0, 0, TAU); ctx.fill();
     });
     creeks.forEach((c) => {
       const cx0 = Math.max(X_MIN + 2, centerX(c.t) - 60), cx1 = Math.min(X_MAX - 2, centerX(c.t) + 60);
@@ -392,82 +411,54 @@
         for (let x = cx1; x >= cx0; x -= 3) ctx.lineTo(px(x), py(creekT(c, x) + half));
         ctx.closePath();
       };
-      band(c.hw + 3.4); ctx.fillStyle = '#6c7846'; ctx.fill();
-      band(c.hw + 1.3); ctx.fillStyle = '#2c8596'; ctx.fill();
-      band(c.hw * 0.5); ctx.fillStyle = 'rgba(112,190,194,.28)'; ctx.fill();
+      band(c.hw + 3.4); ctx.fillStyle = SOLID_COLOR_PALETTE.WATER_BANK; ctx.fill();
+      band(c.hw + 1.3); ctx.fillStyle = SOLID_COLOR_PALETTE.WATER_SURFACE; ctx.fill();
     });
 
-    // 5 — green complex
-    ctx.fillStyle = '#7aa044';
+    // 5 — green complex (solid flat layers)
+    ctx.fillStyle = SOLID_COLOR_PALETTE.GREEN_FRINGE;
     ctx.beginPath(); ctx.ellipse(px(gx), py(gt), rx(g.rx * 1.24), ry(g.rt * 1.27), 0, 0, TAU); ctx.fill();
-    ctx.fillStyle = '#70983f';
+    ctx.fillStyle = SOLID_COLOR_PALETTE.GREEN_COLLAR;
     ctx.beginPath(); ctx.ellipse(px(gx), py(gt), rx(g.rx * 1.10), ry(g.rt * 1.12), 0, 0, TAU); ctx.fill();
-    ctx.save();
-    ctx.beginPath(); ctx.ellipse(px(gx), py(gt), rx(g.rx), ry(g.rt), 0, 0, TAU); ctx.clip();
-    ctx.fillStyle = '#a2c25c'; ctx.fillRect(0, 0, W, H);
-    for (let t = gt - g.rt - 2, k = 0; t < gt + g.rt + 2; t += 3.1, k++) {
-      ctx.fillStyle = k % 2 ? 'rgba(190,213,112,.36)' : 'rgba(125,163,74,.22)';
-      ctx.fillRect(0, py(t), W, py(t + 3.1) - py(t));
-    }
-    const gr = ctx.createRadialGradient(px(gx + 2), py(gt - 1), rx(1), px(gx), py(gt), rx(g.rx * 1.1));
-    gr.addColorStop(0, 'rgba(225,238,160,.22)'); gr.addColorStop(0.7, 'rgba(180,205,105,0)'); gr.addColorStop(1, 'rgba(50,88,36,.24)');
-    ctx.fillStyle = gr; ctx.fillRect(0, 0, W, H);
-    ctx.restore();
-    ctx.strokeStyle = 'rgba(45,78,34,.34)'; ctx.lineWidth = 2.2;
-    ctx.beginPath(); ctx.ellipse(px(gx), py(gt), rx(g.rx), ry(g.rt), 0, 0, TAU); ctx.stroke();
+    ctx.fillStyle = SOLID_COLOR_PALETTE.GREEN;
+    ctx.beginPath(); ctx.ellipse(px(gx), py(gt), rx(g.rx), ry(g.rt), 0, 0, TAU); ctx.fill();
 
-    // 6 — tee box
-    const tg = ctx.createLinearGradient(0, py(-8), 0, py(8));
-    tg.addColorStop(0, '#7fa046'); tg.addColorStop(1, '#92b256');
-    ctx.fillStyle = '#7a9d44';
+    // 6 — tee box (solid flat layers)
+    ctx.fillStyle = SOLID_COLOR_PALETTE.TEE_FRINGE;
     ctx.beginPath(); ctx.ellipse(px(0), py(0), rx(6.2), ry(9.2), 0, 0, TAU); ctx.fill();
-    ctx.save(); ctx.beginPath(); ctx.ellipse(px(0), py(0), rx(4.7), ry(7.2), 0, 0, TAU); ctx.clip();
-    ctx.fillStyle = tg; ctx.fillRect(0, 0, W, H);
-    for (let t = -8, k = 0; t < 8; t += 4, k++) { if (k % 2) { ctx.fillStyle = 'rgba(190,210,120,.28)'; ctx.fillRect(0, py(t), W, py(t + 4) - py(t)); } }
-    ctx.restore();
+    ctx.fillStyle = SOLID_COLOR_PALETTE.TEE;
+    ctx.beginPath(); ctx.ellipse(px(0), py(0), rx(4.7), ry(7.2), 0, 0, TAU); ctx.fill();
 
-    // 7 — bunkers (organic blobs with a sandy rim)
+    // 7 — bunkers (clean solid-color rim and sand)
     bunkers.forEach((b, bi) => {
       const blob = (scale) => {
         ctx.beginPath();
         for (let i = 0; i <= 30; i++) {
           const a = i / 30 * TAU;
-          const wob = 1 + 0.09 * Math.sin(a * 3 + bi * 1.7) + 0.055 * Math.sin(a * 5 + bi * 2.3);
+          const wob = 1 + 0.08 * Math.sin(a * 3 + bi * 1.7) + 0.045 * Math.sin(a * 5 + bi * 2.3);
           const x = b.x + Math.cos(a) * b.rx * scale * wob, t = b.t + Math.sin(a) * b.rt * scale * wob;
           i ? ctx.lineTo(px(x), py(t)) : ctx.moveTo(px(x), py(t));
         }
         ctx.closePath();
       };
-      blob(1.14); ctx.fillStyle = '#b3a076'; ctx.fill();
-      blob(1.0); ctx.fillStyle = '#ecd8ad'; ctx.fill();
-      ctx.save(); blob(1.0); ctx.clip();
-      const grad = ctx.createRadialGradient(px(b.x - b.rx * 0.2), py(b.t - b.rt * 0.15), rx(b.rx * 0.1), px(b.x), py(b.t), rx(b.rx * 1.15));
-      grad.addColorStop(0, 'rgba(250,238,206,.75)'); grad.addColorStop(0.65, 'rgba(236,216,173,.1)'); grad.addColorStop(1, 'rgba(150,124,82,.35)');
-      ctx.fillStyle = grad; ctx.fillRect(0, 0, W, H);
-      ctx.strokeStyle = 'rgba(130,105,68,.13)'; ctx.lineWidth = 1.4;
-      for (let k = 0; k < 6; k++) {
-        ctx.beginPath();
-        ctx.ellipse(px(b.x + (rng() - 0.5) * b.rx * 0.5), py(b.t + (rng() - 0.5) * b.rt * 0.4), rx(b.rx * (0.45 + rng() * 0.4)), ry(b.rt * (0.35 + rng() * 0.35)), rng() * 0.8 - 0.4, 0.2, 2.2);
-        ctx.stroke();
-      }
-      ctx.restore();
+      blob(1.12); ctx.fillStyle = SOLID_COLOR_PALETTE.BUNKER_RIM; ctx.fill();
+      blob(1.0); ctx.fillStyle = SOLID_COLOR_PALETTE.BUNKER_SAND; ctx.fill();
     });
 
-    // 8 — wildflowers & heather near greens and tees
-    if (def.flowers) {
-      const palettes = ['#fff5de', '#ffd979', '#f3a6a0', '#f7e9c0'];
-      for (let i = 0; i < def.flowers / 3; i++) {
-        const aroundGreen = rng() < 0.62;
-        const x = aroundGreen ? gx + (rng() - 0.5) * 62 : (rng() - 0.5) * 52;
-        const t = aroundGreen ? gt + (rng() - 0.5) * 48 : lerp(-26, 28, rng());
+    // 8 — solid-color blossom dots painted on the flower field meadow
+    if (def.flowerField) {
+      const ff = def.flowerField;
+      const ffRng = mulberry32(ff.seed + 7);
+      const cssColors = FLOWER_FIELD_SETTINGS.BLOSSOM_COLORS_CSS;
+      for (let i = 0; i < Math.floor(ff.count * 0.55); i++) {
+        const angle = ffRng() * TAU;
+        const dist = Math.sqrt(ffRng()) * 0.94;
+        const x = ff.x + Math.cos(angle) * ff.rx * dist;
+        const t = ff.t + Math.sin(angle) * ff.rt * dist;
         if (surfaceAt(x, t) !== 'rough' || heightAt(x, t) < SEA_LEVEL + 0.4) continue;
-        ctx.fillStyle = palettes[Math.floor(rng() * palettes.length)];
-        ctx.globalAlpha = 0.72 + rng() * 0.25;
-        for (let k = 0; k < 3; k++) {
-          ctx.beginPath(); ctx.arc(px(x + (rng() - 0.5) * 2.4), py(t + (rng() - 0.5) * 2.4), 1.7 + rng() * 1.7, 0, TAU); ctx.fill();
-        }
+        ctx.fillStyle = cssColors[Math.floor(ffRng() * cssColors.length)];
+        ctx.beginPath(); ctx.arc(px(x), py(t), 2.4 + ffRng() * 1.8, 0, TAU); ctx.fill();
       }
-      ctx.globalAlpha = 1;
     }
 
     /* ───────── Terrain mesh ───────── */
@@ -498,7 +489,7 @@
     tex.wrapS = tex.wrapT = T.ClampToEdgeWrapping;
     tex.minFilter = T.LinearMipmapLinearFilter; tex.magFilter = T.LinearFilter;
     const normalTex = window.GolfTextures.get('turfNormal');
-    const terrainMat = new T.MeshStandardMaterial({ map: tex, normalMap: normalTex, normalScale: new T.Vector2(0.55, 0.55), roughness: 0.94, metalness: 0.0 });
+    const terrainMat = new T.MeshStandardMaterial({ map: tex, normalMap: normalTex, normalScale: new T.Vector2(0.0, 0.0), roughness: 0.98, metalness: 0.0 });
     const terrain = new T.Mesh(geo, terrainMat);
     terrain.receiveShadow = true;
     hole.terrain = terrain; hole.mapCanvas = canvas; hole.mapInfo = hole.mapInfo;
@@ -587,7 +578,46 @@
       return true;
     }
 
-    /* ───────── Trees (instanced pines & cypress) ───────── */
+    /* ───────── Procedural bark & foliage textures for trees ───────── */
+    function makeBarkTexture(baseHex, streakHex) {
+      const c = document.createElement('canvas'); c.width = 64; c.height = 128;
+      const g2 = c.getContext('2d');
+      g2.fillStyle = baseHex; g2.fillRect(0, 0, 64, 128);
+      const bTexRng = mulberry32(rngSeed + 511);
+      for (let i = 0; i < 42; i++) {
+        const bx = bTexRng() * 64;
+        g2.fillStyle = streakHex;
+        g2.globalAlpha = 0.25 + bTexRng() * 0.35;
+        g2.fillRect(bx, bTexRng() * 128, 1.5 + bTexRng() * 3.5, 16 + bTexRng() * 34);
+      }
+      g2.globalAlpha = 1;
+      const texture = new T.CanvasTexture(c);
+      texture.colorSpace = T.SRGBColorSpace;
+      texture.wrapS = texture.wrapT = T.RepeatWrapping;
+      return texture;
+    }
+    function makeFoliageTexture() {
+      const c = document.createElement('canvas'); c.width = 128; c.height = 128;
+      const g2 = c.getContext('2d');
+      g2.fillStyle = '#e5eadf'; g2.fillRect(0, 0, 128, 128);
+      const fTexRng = mulberry32(rngSeed + 613);
+      for (let i = 0; i < 190; i++) {
+        g2.fillStyle = fTexRng() < 0.5 ? 'rgba(255,255,255,0.28)' : 'rgba(60,90,55,0.22)';
+        g2.beginPath();
+        g2.arc(fTexRng() * 128, fTexRng() * 128, 2 + fTexRng() * 5, 0, TAU);
+        g2.fill();
+      }
+      const texture = new T.CanvasTexture(c);
+      texture.colorSpace = T.SRGBColorSpace;
+      texture.wrapS = texture.wrapT = T.RepeatWrapping;
+      return texture;
+    }
+    const barkTex = makeBarkTexture('#6f5339', '#483423');
+    const birchBarkTex = makeBarkTexture('#ddd8cb', '#5a554c');
+    const foliageTex = makeFoliageTexture();
+    hole.disposables.push(barkTex, birchBarkTex, foliageTex);
+
+    /* ───────── Trees (varied textured multi-type species) ───────── */
     const treeList = [];
     const tc = def.trees;
     if (tc && tc.count) {
@@ -611,34 +641,62 @@
           if (Math.abs(tr.t - t) < 2.3 && Math.abs(tr.x - x) < 2.3) { crowded = true; break; }
         }
         if (crowded) continue;
+        const speciesRoll = rngS();
+        const cypressCut = tc.cypress || 0.2;
+        let treeType = 'pine';
+        if (speciesRoll < cypressCut * 0.7) treeType = 'cypress';
+        else if (speciesRoll < cypressCut * 0.7 + 0.26) treeType = 'oak';
+        else if (speciesRoll < cypressCut * 0.7 + 0.42) treeType = 'birch';
         treeList.push({
           x, t, y: heightAt(x, t) - 0.12,
-          type: rngS() < (tc.cypress || 0) ? 'cypress' : 'pine',
-          scale: lerp(0.82, 1.28, rngS()), rot: rngS() * TAU, tint: rngS()
+          type: treeType,
+          scale: lerp(0.82, 1.32, rngS()), rot: rngS() * TAU, tint: rngS()
         });
       }
     }
 
-    const trunkGeo = new T.CylinderGeometry(0.25, 0.38, 2.9, 6); trunkGeo.translate(0, 1.45, 0);
+    const trunkGeo = new T.CylinderGeometry(0.22, 0.42, 3.1, 10, 2); trunkGeo.translate(0, 1.55, 0);
+    const birchTrunkGeo = new T.CylinderGeometry(0.14, 0.24, 4.1, 10, 2); birchTrunkGeo.translate(0, 2.05, 0);
     const pineParts = [
-      new T.ConeGeometry(1.92, 3.3, 7).translate(0, 3.7, 0),
-      new T.ConeGeometry(1.48, 2.8, 7).translate(0, 5.5, 0).rotateY(0.45),
-      new T.ConeGeometry(0.98, 2.5, 7).translate(0, 7.2, 0)
+      new T.ConeGeometry(2.05, 3.1, 12, 2).translate(0, 3.3, 0),
+      new T.ConeGeometry(1.68, 2.8, 12, 2).translate(0, 4.9, 0).rotateY(0.28),
+      new T.ConeGeometry(1.26, 2.5, 12, 2).translate(0, 6.45, 0).rotateY(0.55),
+      new T.ConeGeometry(0.78, 2.1, 10, 2).translate(0, 7.8, 0)
     ];
     const pineGeo = mergeGeometries(pineParts); pineParts.forEach(g => g.dispose());
     const cypParts = [
-      new T.ConeGeometry(1.36, 6.4, 7).translate(0, 5.15, 0),
-      new T.ConeGeometry(0.84, 3.6, 7).translate(0, 7.85, 0).rotateY(0.5)
+      new T.ConeGeometry(1.38, 4.8, 12, 2).translate(0, 4.4, 0),
+      new T.ConeGeometry(1.12, 4.2, 12, 2).translate(0, 6.8, 0).rotateY(0.32),
+      new T.ConeGeometry(0.72, 2.9, 10, 2).translate(0, 8.75, 0)
     ];
     const cypGeo = mergeGeometries(cypParts); cypParts.forEach(g => g.dispose());
+    const oakParts = [
+      new T.IcosahedronGeometry(1.85, 1).scale(1.18, 0.92, 1.12).translate(0, 4.5, 0),
+      new T.IcosahedronGeometry(1.32, 1).translate(-1.25, 4.05, 0.55),
+      new T.IcosahedronGeometry(1.28, 1).translate(1.18, 4.15, -0.45),
+      new T.IcosahedronGeometry(1.15, 1).translate(0.15, 5.55, 0.2)
+    ];
+    const oakGeo = mergeGeometries(oakParts); oakParts.forEach(g => g.dispose());
+    const birchParts = [
+      new T.IcosahedronGeometry(1.35, 1).scale(0.95, 1.15, 0.95).translate(0, 4.75, 0),
+      new T.IcosahedronGeometry(0.95, 1).translate(0.68, 5.55, -0.25),
+      new T.IcosahedronGeometry(0.85, 1).translate(-0.62, 5.2, 0.35)
+    ];
+    const birchGeo = mergeGeometries(birchParts); birchParts.forEach(g => g.dispose());
 
     const treeDummy = new T.Object3D(), treeColor = new T.Color();
-    function addTreeInstances(list, canopyGeo, palette, canopyName) {
+    function addTreeInstances(list, canopyGeo, palette, canopyName, customTrunkGeo, customBarkTex) {
       if (!list.length) return null;
-      const canopyMat = new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.87, metalness: 0, flatShading: true });
-      const trunkMat = new T.MeshStandardMaterial({ color: 0x6b5238, roughness: 0.93 });
+      const canopyMat = new T.MeshStandardMaterial({
+        color: 0xffffff, map: foliageTex, bumpMap: foliageTex, bumpScale: 0.14,
+        roughness: 0.84, metalness: 0, flatShading: false
+      });
+      const trunkMat = new T.MeshStandardMaterial({
+        color: 0xffffff, map: customBarkTex || barkTex, bumpMap: customBarkTex || barkTex, bumpScale: 0.18,
+        roughness: 0.93
+      });
       const canopy = new T.InstancedMesh(canopyGeo, canopyMat, list.length);
-      const trunks = new T.InstancedMesh(trunkGeo, trunkMat, list.length);
+      const trunks = new T.InstancedMesh(customTrunkGeo || trunkGeo, trunkMat, list.length);
       canopy.name = canopyName || 'canopy';
       list.forEach((tr, i) => {
         treeDummy.position.set(tr.x, tr.y, -tr.t);
@@ -658,42 +716,52 @@
       hole.disposables.push(canopyMat, trunkMat);
       return { canopy, trunks };
     }
-    addTreeInstances(treeList.filter(t => t.type === 'pine'), pineGeo, [0x35613f, 0x3f6f45, 0x2b5637, 0x4c7a46, 0x56804a]);
-    addTreeInstances(treeList.filter(t => t.type === 'cypress'), cypGeo, [0x234a32, 0x2d5839, 0x1e4430, 0x356141]);
+    addTreeInstances(treeList.filter(t => t.type === 'pine'), pineGeo, [0x35613f, 0x3f6f45, 0x2b5637, 0x4c7a46, 0x56804a], 'pine');
+    addTreeInstances(treeList.filter(t => t.type === 'cypress'), cypGeo, [0x234a32, 0x2d5839, 0x1e4430, 0x356141], 'cypress');
+    addTreeInstances(treeList.filter(t => t.type === 'oak'), oakGeo, [0x4c7b40, 0x5d8944, 0x3f6e3a, 0x7a8f45, 0x998e46], 'oak');
+    addTreeInstances(treeList.filter(t => t.type === 'birch'), birchGeo, [0x7aa854, 0x8db85c, 0xa2c15d, 0x6c9a4e], 'birch', birchTrunkGeo, birchBarkTex);
     if (!treeList.some(t => t.type === 'pine')) pineGeo.dispose();
     if (!treeList.some(t => t.type === 'cypress')) cypGeo.dispose();
-    trunkGeo.dispose();
+    if (!treeList.some(t => t.type === 'oak')) oakGeo.dispose();
+    if (!treeList.some(t => t.type === 'birch')) birchGeo.dispose();
+    trunkGeo.dispose(); birchTrunkGeo.dispose();
     hole.trees = treeList.map(tr => ({ x: tr.x, t: tr.t, y: tr.y, scale: tr.scale, type: tr.type }));
 
-    /* ───────── Dune grass tufts ───────── */
+    /* ───────── Dense, detailed 3D dune grass tufts ───────── */
     const gc = def.grass;
     const tuftList = [];
     if (gc && gc.count) {
-      const bladeOffsets = [[-0.28, 0.38, 0.06, -0.22], [0.24, 0.5, -0.08, 0.2], [0.03, 0.44, 0.25, 0.05], [-0.08, 0.34, -0.25, -0.1], [0.3, 0.3, 0.2, 0.32]];
-      const tuftParts = bladeOffsets.map((b, k) => {
-        const c = new T.ConeGeometry(0.105, 0.82 + (k % 3) * 0.1, 4);
-        c.translate(b[0], (0.82 + (k % 3) * 0.1) * 0.45, b[2]);
-        c.rotateZ(b[3]); c.rotateX((k - 2) * 0.07);
-        return c;
-      });
+      const targetGrassCount = Math.round(gc.count * ENVIRONMENT_DETAIL_SETTINGS.GRASS_DENSITY_MULTIPLIER);
+      const bladeCount = ENVIRONMENT_DETAIL_SETTINGS.GRASS_BLADES_PER_TUFT;
+      const tuftParts = [];
+      for (let k = 0; k < bladeCount; k++) {
+        const angle = (k / bladeCount) * TAU + (k % 2 ? 0.18 : -0.1);
+        const dist = 0.08 + (k % 3) * 0.14;
+        const height = 0.72 + (k % 4) * 0.16;
+        const blade = new T.ConeGeometry(0.085, height, 5, 2);
+        blade.translate(Math.cos(angle) * dist, height * 0.45, Math.sin(angle) * dist);
+        blade.rotateZ(Math.cos(angle) * (0.14 + (k % 3) * 0.07));
+        blade.rotateX(Math.sin(angle) * (0.14 + (k % 3) * 0.07));
+        tuftParts.push(blade);
+      }
       const tuftGeo = mergeGeometries(tuftParts); tuftParts.forEach(g => g.dispose());
-      const tuftMat = new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true });
-      const maxTries = gc.count * 16;
-      for (let tries = 0; tries < maxTries && tuftList.length < gc.count; tries++) {
+      const tuftMat = new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, flatShading: false });
+      const maxTries = targetGrassCount * 10;
+      for (let tries = 0; tries < maxTries && tuftList.length < targetGrassCount; tries++) {
         const t = lerp(gc.tMin, gc.tMax, rngS());
         const cx = centerX(t), half = fwHalf(clamp(t, def.fwStart, gt));
-        const side = rngS() < 0.6 ? -1 : 1;
-        let x = rngS() < 0.68 ? cx + side * (half + 1.4 + Math.pow(rngS(), 1.4) * 32) : lerp(gc.xMin, gc.xMax, rngS());
+        const side = rngS() < 0.55 ? -1 : 1;
+        let x = rngS() < 0.74 ? cx + side * (half + 0.9 + Math.pow(rngS(), 1.35) * 38) : lerp(gc.xMin, gc.xMax, rngS());
         x = clamp(x, gc.xMin, gc.xMax);
-        if (!freeSpot(x, t, { fw: 1.3, green: 1.075, tee: 1.06, cameraClear: false, bunkerPad: 0.6, pondPad: 1.3, creekPad: 2.2, pathPad: 2.0, sea: 0.45, lighthousePad: 4 })) continue;
-        tuftList.push({ x, t, y: heightAt(x, t) + 0.02, scale: lerp(0.72, 1.42, rngS()), rot: rngS() * TAU, tint: rngS() });
+        if (!freeSpot(x, t, { fw: 0.85, green: 1.055, tee: 1.05, cameraClear: false, bunkerPad: 0.5, pondPad: 1.2, creekPad: 2.0, pathPad: 1.8, sea: 0.4, lighthousePad: 4 })) continue;
+        tuftList.push({ x, t, y: heightAt(x, t) + 0.01, scale: lerp(0.75, 1.55, rngS()), rot: rngS() * TAU, tint: rngS() });
       }
       if (tuftList.length) {
         const tufts = new T.InstancedMesh(tuftGeo, tuftMat, tuftList.length);
-        const pal = [0xb8a65d, 0x9c9a53, 0xc8b46c, 0x87964e, 0xa7a25a];
+        const pal = [0x9fb057, 0x8ea04f, 0xb8a95d, 0x769148, 0x6d8e47, 0xc3b46a];
         const dum = new T.Object3D(), col = new T.Color();
         tuftList.forEach((tu, i) => {
-          dum.position.set(tu.x, tu.y, -tu.t); dum.rotation.set(0, tu.rot, 0); dum.scale.set(tu.scale, tu.scale * (0.8 + tu.tint * 0.5), tu.scale); dum.updateMatrix();
+          dum.position.set(tu.x, tu.y, -tu.t); dum.rotation.set(0, tu.rot, 0); dum.scale.set(tu.scale, tu.scale * (0.8 + tu.tint * 0.55), tu.scale); dum.updateMatrix();
           tufts.setMatrixAt(i, dum.matrix);
           col.setHex(pal[Math.floor(tu.tint * pal.length) % pal.length]); col.offsetHSL(0.01, 0, (tu.tint - 0.5) * 0.08);
           tufts.setColorAt(i, col);
@@ -704,34 +772,83 @@
       } else { tuftGeo.dispose(); tuftMat.dispose(); }
     }
 
-    /* ───────── Wildflowers ───────── */
-    if (def.flowers) {
+    /* ───────── Detailed 3D wildflowers & optional flower field meadow ───────── */
+    if (def.flowers || def.flowerField) {
       const flowerPts = [];
-      const maxTries = def.flowers * 22;
-      for (let tries = 0; tries < maxTries && flowerPts.length < def.flowers; tries++) {
-        const aroundGreen = rngS() < 0.64;
-        const x = aroundGreen ? gx + (rngS() - 0.5) * 66 : (rngS() - 0.5) * 56;
-        const t = aroundGreen ? gt + (rngS() - 0.5) * 50 : lerp(-28, 28, rngS());
-        if (!freeSpot(x, t, { fw: 1.5, green: 1.12, tee: 1.2, bunkerPad: 0.8, pondPad: 1.6, creekPad: 2.8, pathPad: 2.3, sea: 0.45, lighthousePad: 5 })) continue;
-        const cluster = 2 + Math.floor(rngS() * 3);
-        for (let k = 0; k < cluster && flowerPts.length < def.flowers; k++) {
-          const fx = x + (rngS() - 0.5) * 2.6, ft = t + (rngS() - 0.5) * 2.6;
-          if (!freeSpot(fx, ft, { fw: 1.2, green: 1.08, tee: 1.1, bunkerPad: 0.5, pondPad: 1.2, creekPad: 2.2, pathPad: 2.0, sea: 0.4, lighthousePad: 4 })) continue;
-          flowerPts.push({ x: fx, t: ft, y: heightAt(fx, ft), scale: lerp(0.75, 1.35, rngS()), rot: rngS() * TAU, color: Math.floor(rngS() * 4) });
+      const flowerColors = FLOWER_FIELD_SETTINGS.BLOSSOM_COLORS_HEX;
+      if (def.flowers) {
+        const maxTries = def.flowers * 22;
+        for (let tries = 0; tries < maxTries && flowerPts.length < def.flowers; tries++) {
+          const aroundGreen = rngS() < 0.64;
+          const x = aroundGreen ? gx + (rngS() - 0.5) * 66 : (rngS() - 0.5) * 56;
+          const t = aroundGreen ? gt + (rngS() - 0.5) * 50 : lerp(-28, 28, rngS());
+          if (!freeSpot(x, t, { fw: 1.5, green: 1.12, tee: 1.2, bunkerPad: 0.8, pondPad: 1.6, creekPad: 2.8, pathPad: 2.3, sea: 0.45, lighthousePad: 5 })) continue;
+          const cluster = 2 + Math.floor(rngS() * 3);
+          for (let k = 0; k < cluster && flowerPts.length < def.flowers; k++) {
+            const fx = x + (rngS() - 0.5) * 2.6, ft = t + (rngS() - 0.5) * 2.6;
+            if (!freeSpot(fx, ft, { fw: 1.2, green: 1.08, tee: 1.1, bunkerPad: 0.5, pondPad: 1.2, creekPad: 2.2, pathPad: 2.0, sea: 0.4, lighthousePad: 4 })) continue;
+            flowerPts.push({ x: fx, t: ft, y: heightAt(fx, ft), scale: lerp(0.82, 1.45, rngS()), rot: rngS() * TAU, color: Math.floor(rngS() * flowerColors.length) });
+          }
+        }
+      }
+      if (def.flowerField) {
+        const ff = def.flowerField;
+        const ffRng = mulberry32(ff.seed);
+        const maxFieldTries = ff.count * 6;
+        let placed = 0;
+        for (let tries = 0; tries < maxFieldTries && placed < ff.count; tries++) {
+          const angle = ffRng() * TAU;
+          const dist = Math.sqrt(ffRng()) * 0.96;
+          const fx = ff.x + Math.cos(angle) * ff.rx * dist;
+          const ft = ff.t + Math.sin(angle) * ff.rt * dist;
+          if (!freeSpot(fx, ft, { fw: 1.1, green: 1.08, tee: 1.15, bunkerPad: 0.8, pondPad: 1.4, creekPad: 2.4, pathPad: 2.2, sea: 0.45, lighthousePad: 5 })) continue;
+          flowerPts.push({ x: fx, t: ft, y: heightAt(fx, ft), scale: lerp(1.0, 1.75, ffRng()), rot: ffRng() * TAU, color: Math.floor(ffRng() * flowerColors.length) });
+          placed++;
         }
       }
       if (flowerPts.length) {
-        const fGeo = new T.SphereGeometry(0.13, 6, 4); fGeo.translate(0, 0.3, 0);
-        const fMat = new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7, flatShading: true });
-        const flowers = new T.InstancedMesh(fGeo, fMat, flowerPts.length);
-        const pal = [0xfff2dc, 0xffd36e, 0xf29d96, 0xf2b5d0];
+        // Green stem + small angled leaf pair
+        const stemParts = [
+          new T.CylinderGeometry(0.025, 0.038, 0.44, 6).translate(0, 0.22, 0),
+          new T.SphereGeometry(0.075, 5, 4).scale(1.8, 0.35, 0.7).rotateZ(0.45).translate(-0.1, 0.16, 0),
+          new T.SphereGeometry(0.07, 5, 4).scale(1.6, 0.35, 0.65).rotateZ(-0.45).translate(0.09, 0.19, 0)
+        ];
+        const stemGeo = mergeGeometries(stemParts); stemParts.forEach(g => g.dispose());
+        const stemMat = new T.MeshStandardMaterial({ color: 0x4b7d3c, roughness: 0.9 });
+        // Five radial petals forming a detailed blossom head
+        const petalParts = [];
+        for (let p = 0; p < 5; p++) {
+          const pa = (p / 5) * TAU;
+          const petal = new T.SphereGeometry(0.09, 6, 4);
+          petal.scale(1.35, 0.38, 0.82);
+          petal.rotateZ(0.28);
+          petal.rotateY(pa);
+          petal.translate(Math.cos(pa) * 0.11, 0.45, -Math.sin(pa) * 0.11);
+          petalParts.push(petal);
+        }
+        const petalGeo = mergeGeometries(petalParts); petalParts.forEach(g => g.dispose());
+        const petalMat = new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75 });
+        const centerGeo = new T.SphereGeometry(0.068, 7, 5); centerGeo.translate(0, 0.48, 0);
+        const centerMat = new T.MeshStandardMaterial({ color: 0xf6c94d, roughness: 0.7 });
+
+        const stems = new T.InstancedMesh(stemGeo, stemMat, flowerPts.length);
+        const petals = new T.InstancedMesh(petalGeo, petalMat, flowerPts.length);
+        const centers = new T.InstancedMesh(centerGeo, centerMat, flowerPts.length);
         const dum = new T.Object3D(), col = new T.Color();
         flowerPts.forEach((fl, i) => {
           dum.position.set(fl.x, fl.y, -fl.t); dum.rotation.set(0, fl.rot, 0); dum.scale.setScalar(fl.scale); dum.updateMatrix();
-          flowers.setMatrixAt(i, dum.matrix); col.setHex(pal[fl.color]); flowers.setColorAt(i, col);
+          stems.setMatrixAt(i, dum.matrix);
+          petals.setMatrixAt(i, dum.matrix);
+          centers.setMatrixAt(i, dum.matrix);
+          col.setHex(flowerColors[fl.color]);
+          petals.setColorAt(i, col);
         });
-        flowers.instanceMatrix.needsUpdate = true; if (flowers.instanceColor) flowers.instanceColor.needsUpdate = true;
-        group.add(flowers); hole.disposables.push(fGeo, fMat);
+        stems.instanceMatrix.needsUpdate = true;
+        petals.instanceMatrix.needsUpdate = true;
+        centers.instanceMatrix.needsUpdate = true;
+        if (petals.instanceColor) petals.instanceColor.needsUpdate = true;
+        group.add(stems, petals, centers);
+        hole.disposables.push(stemGeo, stemMat, petalGeo, petalMat, centerGeo, centerMat);
       }
     }
 
@@ -794,60 +911,6 @@
       group.add(rocks); hole.disposables.push(rockGeo, rockMat);
     }
 
-    /* ───────── Tee markers, signboard & bag ───────── */
-    const markerGeo = new T.SphereGeometry(0.17, 12, 8);
-    const markerMatA = new T.MeshStandardMaterial({ color: 0xf5efe0, roughness: 0.55 });
-    const markerMatB = new T.MeshStandardMaterial({ color: 0xef7f5d, roughness: 0.55 });
-    [-1, 1].forEach((side) => {
-      const m = new T.Mesh(markerGeo, side < 0 ? markerMatA : markerMatB);
-      m.position.set(side * 2.1, heightAt(side * 2.1, 1.1) + 0.15, -1.1);
-      m.castShadow = true; group.add(m);
-    });
-    hole.disposables.push(markerGeo, markerMatA, markerMatB);
-
-    (function addSignAndBag() {
-      const sx = 7.1, st = 3.4, gy = heightAt(sx, st);
-      const sign = new T.Group(); sign.position.set(sx, gy, -st); sign.rotation.y = -0.3;
-      const wood = new T.MeshStandardMaterial({ color: 0x473a2c, roughness: 0.9 });
-      const postGeo = new T.BoxGeometry(0.16, 2.95, 0.16);
-      [-1.15, 1.15].forEach((dx) => { const p = new T.Mesh(postGeo, wood); p.position.set(dx, 1.47, -0.02); p.castShadow = true; sign.add(p); });
-      const board = new T.Mesh(new T.BoxGeometry(3.2, 1.85, 0.12), wood); board.position.set(0, 2.15, 0); board.castShadow = true; sign.add(board);
-
-      // The printed panel is a PNG in assets/textures/sign-panel.png; only the
-      // hole-specific lettering is painted here so every layout gets its own sign.
-      const panelTex = window.GolfTextures.get('signPanel');
-      const faceGeo = new T.PlaneGeometry(3.1, 1.74);
-      const panelMat = new T.MeshStandardMaterial({ map: panelTex, roughness: 0.72, emissive: 0xffffff, emissiveMap: panelTex, emissiveIntensity: 0.42 });
-      const face = new T.Mesh(faceGeo, panelMat); face.position.set(0, 2.15, 0.067); sign.add(face);
-
-      const c = document.createElement('canvas'); c.width = 640; c.height = 360; const cx2 = c.getContext('2d');
-      cx2.textBaseline = 'alphabetic';
-      cx2.fillStyle = '#f0bb68'; cx2.font = '400 168px "Instrument Serif", Georgia, serif'; cx2.fillText(String(def.id).padStart(2, '0'), 34, 232);
-      cx2.fillStyle = 'rgba(245,239,224,.62)'; cx2.font = '800 23px Manrope, sans-serif'; cx2.fillText('PAR ' + def.par, 266, 106);
-      const nameSize = def.name.length > 11 ? 48 : 56; cx2.fillStyle = '#f5efe0'; cx2.font = '400 ' + nameSize + 'px "Instrument Serif", Georgia, serif'; cx2.fillText(def.name, 264, 186);
-      cx2.fillStyle = '#f0bb68'; cx2.font = '800 24px Manrope, sans-serif'; cx2.fillText(def.yards + ' YARDS', 266, 236);
-      const bt = new T.CanvasTexture(c); bt.colorSpace = T.SRGBColorSpace; bt.anisotropy = 8;
-      const textMat = new T.MeshStandardMaterial({ map: bt, transparent: true, depthWrite: false, roughness: 0.72, emissive: 0xffffff, emissiveMap: bt, emissiveIntensity: 0.42 });
-      const label = new T.Mesh(faceGeo, textMat); label.position.set(0, 2.15, 0.072); label.renderOrder = 1; sign.add(label);
-      group.add(sign); hole.disposables.push(wood, postGeo, panelMat, faceGeo, textMat, bt, board.geometry);
-
-      // small golf bag beside the sign
-      const bag = new T.Group(); bag.position.set(sx - 1.9, heightAt(sx - 1.9, st + 1.0), -(st + 1.0)); bag.rotation.y = 0.5; bag.rotation.z = -0.1;
-      const bagMat = new T.MeshStandardMaterial({ color: 0x19493c, roughness: 0.82 });
-      const strapMat = new T.MeshStandardMaterial({ color: 0xefb25f, roughness: 0.65 });
-      const bm = new T.Mesh(new T.CylinderGeometry(0.34, 0.29, 1.18, 12), bagMat); bm.position.y = 0.62; bm.castShadow = true; bag.add(bm);
-      const rim = new T.Mesh(new T.TorusGeometry(0.34, 0.045, 6, 16), strapMat); rim.rotation.x = Math.PI / 2; rim.position.y = 1.2; bag.add(rim);
-      const pocket = new T.Mesh(new T.SphereGeometry(0.26, 10, 8), strapMat); pocket.scale.set(0.8, 1.05, 0.55); pocket.position.set(0.05, 0.65, 0.3); bag.add(pocket);
-      for (let i = 0; i < 3; i++) {
-        const shaft = new T.Mesh(new T.CylinderGeometry(0.028, 0.028, 1.0, 5), new T.MeshStandardMaterial({ color: 0xc9c9c4, roughness: 0.35, metalness: 0.7 }));
-        shaft.position.set(-0.14 + i * 0.15, 1.65, (i - 1) * 0.08); shaft.rotation.z = (i - 1) * 0.12; bag.add(shaft);
-        const hd = new T.Mesh(new T.BoxGeometry(0.2, 0.12, 0.13), new T.MeshStandardMaterial({ color: 0x8a8d8e, roughness: 0.4, metalness: 0.6 }));
-        hd.position.set(-0.14 + i * 0.15 - (i - 1) * 0.06, 2.15, (i - 1) * 0.08); bag.add(hd);
-      }
-      bag.traverse(o => { if (o.isMesh) o.castShadow = true; });
-      group.add(bag);
-    })();
-
     /* ───────── Pin, cup & flag ───────── */
     const pinGroup = new T.Group(); pinGroup.position.set(hole.pinX, hole.pinY, -hole.pinT);
     const cup = new T.Mesh(new T.CircleGeometry(0.30, 28), new T.MeshBasicMaterial({ color: 0x151b16 }));
@@ -860,7 +923,7 @@
     const flagTex = window.GolfTextures.get('flag');
     const flagGeo = new T.PlaneGeometry(1.18, 0.62, 12, 4); flagGeo.translate(0.59, 0, 0);
     const flagMat = new T.MeshStandardMaterial({ map: flagTex, side: T.DoubleSide, roughness: 0.82 });
-    const flagPivot = new T.Group(); flagPivot.position.y = 2.3; pinGroup.add(flagPivot);
+    const flagPivot = new T.Group(); flagPivot.position.y = 2.56; pinGroup.add(flagPivot);
     const flag = new T.Mesh(flagGeo, flagMat); flag.castShadow = true; flagPivot.add(flag);
     const flagDir = Math.atan2(-hole.wind.z, hole.wind.x) || 0;
     flagPivot.rotation.y = wind.speed < 0.6 ? 0.45 : flagDir;
@@ -922,23 +985,92 @@
       hole.disposables.push(whiteMat, coralMat, darkMat, glassMat, beamGeo, beamMat, body.geometry, roof.geometry, lantern.geometry, gallery.geometry, rail.geometry, baseRing.geometry);
     }
 
-    /* ───────── Gulls & distant sailboats ───────── */
+    /* ───────── Birds (gulls + soaring seabirds) & ambient insects ───────── */
     const birdGroup = new T.Group(); group.add(birdGroup);
-    const birdMat = new T.MeshBasicMaterial({ color: 0x2e3f3c, side: T.DoubleSide });
+    const gullMat = new T.MeshBasicMaterial({ color: 0xf5f1e6, side: T.DoubleSide });
+    const soarMat = new T.MeshBasicMaterial({ color: 0x2a3b38, side: T.DoubleSide });
     const wingGeo = new T.BufferGeometry();
-    wingGeo.setAttribute('position', new T.Float32BufferAttribute([0, 0, -0.12, 0, 0, 0.28, 1.05, 0.08, 0.2], 3));
+    wingGeo.setAttribute('position', new T.Float32BufferAttribute([
+      0, 0, -0.14,  0, 0, 0.28,  0.55, 0.14, 0.06,
+      0.55, 0.14, 0.06,  0, 0, 0.28,  1.15, 0.04, 0.24
+    ], 3));
     wingGeo.computeVertexNormals();
+    const bodyGeo = new T.ConeGeometry(0.11, 0.62, 6); bodyGeo.rotateX(Math.PI / 2);
     const birds = [];
     const brng = mulberry32(rngSeed + 303);
-    for (let i = 0; i < 6; i++) {
+    const totalBirds = ENVIRONMENT_DETAIL_SETTINGS.GULL_COUNT + ENVIRONMENT_DETAIL_SETTINGS.SOARING_BIRD_COUNT;
+    for (let i = 0; i < totalBirds; i++) {
+      const isSoarer = i >= ENVIRONMENT_DETAIL_SETTINGS.GULL_COUNT;
       const b = new T.Group();
-      const wl = new T.Mesh(wingGeo, birdMat); const wr = new T.Mesh(wingGeo, birdMat); wr.scale.x = -1; b.add(wl, wr);
-      const sc = 0.55 + brng() * 0.45; b.scale.setScalar(sc);
+      const mat = isSoarer ? soarMat : gullMat;
+      const body = new T.Mesh(bodyGeo, mat);
+      const wl = new T.Mesh(wingGeo, mat); const wr = new T.Mesh(wingGeo, mat); wr.scale.x = -1;
+      b.add(body, wl, wr);
+      const sc = isSoarer ? 0.9 + brng() * 0.55 : 0.55 + brng() * 0.45;
+      b.scale.setScalar(sc);
       birdGroup.add(b);
-      birds.push({ obj: b, wl, wr, radius: 26 + brng() * 28, height: 16 + brng() * 11, speed: (0.08 + brng() * 0.09) * (brng() < 0.5 ? -1 : 1), phase: brng() * TAU, flap: 3.5 + brng() * 2.5 });
+      birds.push({
+        obj: b, wl, wr, isSoarer,
+        cx: isSoarer ? gx + (brng() - 0.5) * 44 : gx + (brng() - 0.5) * 20,
+        ct: isSoarer ? lerp(length * 0.25, gt + 20, brng()) : gt + (brng() - 0.5) * 30,
+        radius: isSoarer ? 36 + brng() * 34 : 20 + brng() * 26,
+        height: isSoarer ? 24 + brng() * 14 : 13 + brng() * 10,
+        speed: (isSoarer ? 0.055 + brng() * 0.05 : 0.09 + brng() * 0.1) * (brng() < 0.5 ? -1 : 1),
+        phase: brng() * TAU,
+        flap: isSoarer ? 1.2 + brng() * 0.8 : 3.8 + brng() * 2.4
+      });
     }
-    hole.birds = { group: birdGroup, list: birds, cx: gx, ct: gt, mat: birdMat, geo: wingGeo };
-    hole.disposables.push(birdMat, wingGeo);
+    hole.birds = { group: birdGroup, list: birds, cx: gx, ct: gt, mat: gullMat, geo: wingGeo };
+    hole.disposables.push(gullMat, soarMat, wingGeo, bodyGeo);
+
+    // Tiny ambient insects (butterflies/dragonflies by day, warm fireflies at night)
+    const insectList = [];
+    const insectCount = ENVIRONMENT_DETAIL_SETTINGS.INSECT_COUNT;
+    const insectGeo = new T.BufferGeometry();
+    const insectPos = new Float32Array(insectCount * 3);
+    const insectCol = new Float32Array(insectCount * 3);
+    const insectRng = mulberry32(rngSeed + 811);
+    const insectPalette = [0xffe7a8, 0xf2b5d0, 0xfff7dc, 0xa8e0ff, 0xf5d76e];
+    const tmpInsectCol = new T.Color();
+    for (let i = 0; i < insectCount; i++) {
+      let ax, at;
+      if (def.flowerField && insectRng() < 0.55) {
+        const angle = insectRng() * TAU;
+        const dist = Math.sqrt(insectRng()) * 0.9;
+        ax = def.flowerField.x + Math.cos(angle) * def.flowerField.rx * dist;
+        at = def.flowerField.t + Math.sin(angle) * def.flowerField.rt * dist;
+      } else if (ponds.length && insectRng() < 0.35) {
+        const pond = ponds[Math.floor(insectRng() * ponds.length)];
+        ax = pond.x + (insectRng() - 0.5) * pond.rx * 1.4;
+        at = pond.t + (insectRng() - 0.5) * pond.rt * 1.4;
+      } else {
+        at = lerp(8, Math.max(24, gt), insectRng());
+        const side = insectRng() < 0.5 ? -1 : 1;
+        ax = centerX(at) + side * (fwHalf(clamp(at, def.fwStart, gt)) + 2 + insectRng() * 20);
+      }
+      const ay = heightAt(clamp(ax, X_MIN + 2, X_MAX - 2), clamp(at, T_MIN + 2, tMax - 2)) + 0.7 + insectRng() * 2.1;
+      insectList.push({
+        ax, ay, at,
+        rx: 1.4 + insectRng() * 2.8,
+        ry: 0.35 + insectRng() * 0.65,
+        rt: 1.4 + insectRng() * 2.8,
+        speed: 0.9 + insectRng() * 1.6,
+        phase: insectRng() * TAU
+      });
+      tmpInsectCol.setHex(insectPalette[Math.floor(insectRng() * insectPalette.length)]);
+      insectCol[i * 3] = tmpInsectCol.r;
+      insectCol[i * 3 + 1] = tmpInsectCol.g;
+      insectCol[i * 3 + 2] = tmpInsectCol.b;
+    }
+    insectGeo.setAttribute('position', new T.BufferAttribute(insectPos, 3));
+    insectGeo.setAttribute('color', new T.BufferAttribute(insectCol, 3));
+    const insectMat = new T.PointsMaterial({
+      size: 0.24, vertexColors: true, transparent: true, opacity: 0.85, depthWrite: false, sizeAttenuation: true
+    });
+    const insects = new T.Points(insectGeo, insectMat);
+    insects.frustumCulled = false;
+    group.add(insects);
+    hole.disposables.push(insectGeo, insectMat);
 
     const boats = [];
     const bRng = mulberry32(rngSeed + 909);
@@ -993,14 +1125,31 @@
       fp.needsUpdate = true;
       // Lighthouse beam
       if (hole.lighthouse) hole.lighthouse.beam.rotation.y += dt * 0.42;
-      // Gulls
+      // Birds (gulls flap actively, soaring seabirds glide slowly on wide thermals)
       for (let i = 0; i < birds.length; i++) {
         const b = birds[i], a = b.phase + time * b.speed;
         const x = b.cx + Math.cos(a) * b.radius, z = -b.ct + Math.sin(a) * b.radius * 0.72;
         b.obj.position.set(x, b.height + Math.sin(time * 0.45 + b.phase) * 1.6, z);
         b.obj.rotation.y = -a;
-        const flap = Math.sin(time * b.flap + i) * 0.5;
+        const flap = b.isSoarer
+          ? 0.14 + Math.sin(time * b.flap + i) * 0.12
+          : Math.sin(time * b.flap + i) * 0.52;
         b.wl.rotation.z = flap; b.wr.rotation.z = -flap;
+      }
+      // Ambient insects drifting near flower fields, ponds, and rough
+      const iPos = insectGeo.attributes.position.array;
+      for (let i = 0; i < insectList.length; i++) {
+        const ins = insectList[i];
+        const phase = ins.phase + time * ins.speed;
+        iPos[i * 3] = ins.ax + Math.sin(phase) * ins.rx;
+        iPos[i * 3 + 1] = ins.ay + Math.sin(phase * 1.9 + i) * ins.ry;
+        iPos[i * 3 + 2] = -ins.at + Math.cos(phase * 0.85) * ins.rt;
+      }
+      insectGeo.attributes.position.needsUpdate = true;
+      insectMat.size = hole.night > 0.3 ? 0.36 : 0.24;
+      // Gentle ripple bob on ponds
+      for (let i = 0; i < hole.pondMeshes.length; i++) {
+        hole.pondMeshes[i].position.y = ponds[i].waterY + Math.sin(time * 1.4 + i * 1.7) * 0.035;
       }
       // Boats bob
       for (let i = 0; i < boats.length; i++) {
@@ -1010,7 +1159,10 @@
         bt.obj.rotation.x = Math.sin(time * 0.5 + bt.phase * 1.3) * 0.03;
       }
       if (hole.ocean) hole.ocean.material.uniforms.uTime.value = time;
+      if (hole.ocean && hole.ocean.material.uniforms.uNight) hole.ocean.material.uniforms.uNight.value = hole.night;
     };
+
+    hole.setNight = (amount) => { hole.night = amount; };
 
     hole.dispose = function () {
       if (hole.group && hole.group.parent) hole.group.parent.remove(hole.group);

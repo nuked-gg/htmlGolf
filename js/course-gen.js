@@ -6,7 +6,7 @@
 (function () {
   'use strict';
   const GD = window.GolfData;
-  const { COURSE_SETTINGS, HOLE_NAME_POOLS } = window.GolfConfig;
+  const { COURSE_SETTINGS, FLOWER_FIELD_SETTINGS, HOLE_NAME_POOLS } = window.GolfConfig;
   const { HOLES, clamp, lerp, TAU, mulberry32, sampleCurve } = GD;
 
   const TOTAL_YARDS = COURSE_SETTINGS.TOTAL_YARDS;
@@ -396,6 +396,50 @@
       ? { count: randInt(rng, 100, 140), tMin: -38, tMax: 32, xMin: -56, xMax: 56 }
       : { count: randInt(rng, par === 3 ? 260 : 170, par === 3 ? 480 : 540), tMin: -34, tMax: L + 66, xMin: -98, xMax: 98 };
     const flowers = island ? 0 : (par === 3 ? (rng() < 0.65 ? randInt(rng, 80, 180) : 0) : (rng() < 0.35 ? randInt(rng, 40, 110) : 0));
+
+    /* Optional flower field meadow in the rough beside the fairway */
+    let flowerField = null;
+    if (!islandShape && rng() < FLOWER_FIELD_SETTINGS.SPAWN_CHANCE) {
+      for (let attempt = 0; attempt < 16; attempt++) {
+        const fieldRx = r2(rand(rng, FLOWER_FIELD_SETTINGS.MIN_RADIUS_X_YARDS, FLOWER_FIELD_SETTINGS.MAX_RADIUS_X_YARDS));
+        const fieldRt = r2(rand(rng, FLOWER_FIELD_SETTINGS.MIN_RADIUS_T_YARDS, FLOWER_FIELD_SETTINGS.MAX_RADIUS_T_YARDS));
+        const minFieldT = Math.max(32, fieldRt + 12);
+        const maxFieldT = L - fieldRt - 10;
+        if (maxFieldT <= minFieldT) break;
+        const fieldT = r1(rand(rng, minFieldT, maxFieldT));
+        const fieldSide = rng() < 0.5 ? -1 : 1;
+        const halfWidth = fwHalfLocal(fieldT);
+        const fieldX = r2(centerAt(fieldT) + fieldSide * (halfWidth + FLOWER_FIELD_SETTINGS.FAIRWAY_EDGE_GAP_YARDS + fieldRx * 0.75));
+        if (Math.abs(fieldX) + fieldRx > 90) continue;
+        // Skip placements that collide with the green or any water/sand hazard
+        const greenDxCheck = (fieldX - gx) / (rx + fieldRx + 4);
+        const greenDtCheck = (fieldT - gt) / (rt + fieldRt + 4);
+        if (greenDxCheck * greenDxCheck + greenDtCheck * greenDtCheck < 1) continue;
+        const overlapsPond = ponds.some((pond) => {
+          const dx = (fieldX - pond.x) / (pond.rx + fieldRx + 3);
+          const dt = (fieldT - pond.t) / (pond.rt + fieldRt + 3);
+          return dx * dx + dt * dt < 1;
+        });
+        if (overlapsPond) continue;
+        const overlapsCreek = absCreeks.some((creek) => Math.abs(fieldT - creek.t) < fieldRt + creek.amp + creek.hw + 4);
+        if (overlapsCreek) continue;
+        const overlapsBunker = bunkers.some((bunker) => {
+          const dx = (fieldX - bunker.x) / (bunker.rx + fieldRx + 2);
+          const dt = (fieldT - bunker.t) / (bunker.rt + fieldRt + 2);
+          return dx * dx + dt * dt < 1;
+        });
+        if (overlapsBunker) continue;
+        flowerField = {
+          x: fieldX,
+          t: fieldT,
+          rx: fieldRx,
+          rt: fieldRt,
+          count: randInt(rng, FLOWER_FIELD_SETTINGS.MIN_BLOSSOM_COUNT, FLOWER_FIELD_SETTINGS.MAX_BLOSSOM_COUNT),
+          seed: randInt(rng, 1, 999999999)
+        };
+        break;
+      }
+    }
     const undulation = island ? 0 : r2(rand(rng, 0.55, 1.6));
     const teeH = island ? r2(rand(rng, 4.0, 4.8)) : r2(rand(rng, 3.2, 8.6));
     const greenH = island ? r2(rand(rng, 1.8, 2.4)) : (par === 3 && rng() < 0.24 ? r2(rand(rng, 6.2, 8.8)) : r2(rand(rng, 1.6, 3.5)));
@@ -417,6 +461,7 @@
     if (noFairway) def.noFairway = true;
     if (island) { def.island = island; def.rocksIsland = true; def.showcase = true; }
     if (lighthouse) def.lighthouse = lighthouse;
+    if (flowerField) def.flowerField = flowerField;
     def.shape = shape;
     def.blurb = makeBlurb(def, shape, side, { ponds: ponds.length > 0, creeks: defCreeks.length > 0, bunkers: bunkers.length > 0 });
     return def;
