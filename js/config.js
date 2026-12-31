@@ -58,6 +58,8 @@
     MOON_BLOOM_STRENGTH: 0.9,
     // Night sky and sea color. Same value on both so the horizon does not glow (hex)
     NIGHT_SKY_COLOR_HEX: 0x070c14,
+    // Night fog color. Kept lighter than the night sky so distance fog does not go black.
+    NIGHT_FOG_COLOR_HEX: 0x16233a,
     // Slightly darker color overhead. Still dark — this is not a bright gradient (hex)
     NIGHT_ZENITH_COLOR_HEX: 0x040810,
     // Moonlight key light. It keeps casting shadows after the sun is gone (hex, intensity range: 0.5–2.2)

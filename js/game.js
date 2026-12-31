@@ -14,7 +14,7 @@
   } = window.GolfConfig;
   const { HOLES, CLUBS, clamp, lerp, smoothstep, TAU, mulberry32, setCourse } = window.GolfData;
   const C = window.GolfCourse;
-  const { SUN_DIR, MOON_DIR, FOG_COLOR, NIGHT_SKY_COLOR, SEA_LEVEL, BALL_R } = C;
+  const { SUN_DIR, MOON_DIR, FOG_COLOR, SEA_LEVEL, BALL_R } = C;
   const $ = (id) => document.getElementById(id);
   const clamp01 = (v) => Math.max(0, Math.min(1, v));
   const damp = (cur, target, rate, dt) => target + (cur - target) * Math.exp(-rate * dt);
@@ -145,7 +145,7 @@
     G.hemiNightSky = new T.Color(0x2a3d5c);
     G.hemiNightGround = new T.Color(0x12181c);
     G.fogDayColor = FOG_COLOR.clone();
-    G.fogNightColor = NIGHT_SKY_COLOR.clone();
+    G.fogNightColor = new T.Color(COURSE_SETTINGS.NIGHT_FOG_COLOR_HEX);
     G.fillDayColor = new T.Color(0x8dc7e8);
     G.fillNightColor = new T.Color(0x1a2740);
     G.lightDir = new T.Vector3();
@@ -1021,8 +1021,9 @@
     G.fill.intensity = damp(G.fill.intensity, 0.38 * (1 - n) + 0.08 * n, NIGHT_RATE, dt);
     G.fill.color.copy(G.fillDayColor).lerp(G.fillNightColor, n);
     G.scene.fog.color.copy(G.fogDayColor).lerp(G.fogNightColor, n);
-    G.scene.fog.near = damp(G.scene.fog.near, 230 - 90 * n, NIGHT_RATE, dt);
-    G.scene.fog.far = damp(G.scene.fog.far, 1020 - 340 * n, NIGHT_RATE, dt);
+    // Keep the fog layer wide and light at night so it does not become a heavy black fog.
+    G.scene.fog.near = damp(G.scene.fog.near, 230 - 40 * n, NIGHT_RATE, dt);
+    G.scene.fog.far = damp(G.scene.fog.far, 1020 - 120 * n, NIGHT_RATE, dt);
     document.body.classList.toggle('is-night', n > 0.5);
   }
   // Flip between day and night; the sun logo morphs into a moon via CSS + sky light.
