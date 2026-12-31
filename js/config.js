@@ -11,6 +11,8 @@
     TITLE: 'Solstice Links',
     // Browser localStorage key for the player's best round score
     BEST_SCORE_STORAGE_KEY: 'solstice-links-best-v1',
+    // Browser localStorage key for the number of completed rounds
+    ROUNDS_STORAGE_KEY: 'solstice-links-rounds-v1',
     // Folder containing static PNG textures relative to index.html
     TEXTURE_FOLDER_PATH: 'assets/textures/',
     // Static texture filenames inside TEXTURE_FOLDER_PATH

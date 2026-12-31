@@ -27,7 +27,7 @@
 
   const dom = {
     canvas: $('game-canvas'), title: $('title-screen'), hud: $('hud'),
-    btnStart: $('btn-start'), btnGuide: $('btn-guide'), titleBest: $('title-best'), titleYardage: $('title-yardage'), titleHoleNote: $('title-hole-note'), sunLogo: $('title-sun'),
+    btnStart: $('btn-start'), btnGuide: $('btn-guide'), titleBest: $('title-best'), titleBestDiff: $('title-best-diff'), titleRounds: $('title-rounds'), titleYardage: $('title-yardage'), sunLogo: $('title-sun'),
     modalRoot: $('modal-root'), modalCard: $('modal-card'), fade: $('fade'), bootError: $('boot-error'),
     toast: $('toast'), toastText: $('toast-text'), holeIntro: $('hole-intro'), hiKicker: $('hi-kicker'), hiName: $('hi-name'), hiSub: $('hi-sub'), hudBottom: document.querySelector('.hud-bottom'),
     powerWrap: $('power-wrap'), powerFill: $('power-fill'), powerKnob: $('power-knob'), powerPct: $('power-pct'), powerLabel: $('power-label'),
@@ -66,6 +66,7 @@
   const ORBIT_KEY_RATE = CAMERA_SETTINGS.ORBIT_KEY_RATE_RAD_PER_SEC;
   const SURFS = PHYSICS_SETTINGS.SURFACES;
   const BEST_KEY = GAME_INFO.BEST_SCORE_STORAGE_KEY;
+  const ROUNDS_KEY = GAME_INFO.ROUNDS_STORAGE_KEY;
   let A = null; // GolfAudio instance, created at boot
 
   /* ───────────── Game state ───────────── */
@@ -289,6 +290,8 @@
     } catch (e) { return null; }
   }
   function writeBest(b) { try { localStorage.setItem(BEST_KEY, JSON.stringify(b)); } catch (e) { /* ignore */ } }
+  function readRounds() { try { return parseInt(localStorage.getItem(ROUNDS_KEY) || '0', 10) || 0; } catch (e) { return 0; } }
+  function addRound() { const n = readRounds() + 1; try { localStorage.setItem(ROUNDS_KEY, String(n)); } catch (e) { /* ignore */ } return n; }
   function updateSoundUI() {
     document.body.classList.toggle('is-muted', G.audio.muted);
     dom.soundButtons.forEach((b) => {
@@ -303,8 +306,7 @@
 
   /* ───────────── HUD helpers ───────────── */
   function setHint(html, hot) {
-    dom.shotHintText.innerHTML = html;
-    dom.shotHint.classList.toggle('is-hot', !!hot);
+    // In-game control hints removed: no on-screen hint text is shown during play.
   }
   function showToast(text, type, ms) {
     dom.toastText.textContent = text;
@@ -400,6 +402,19 @@
       const lobes = (isl.lobes && isl.lobes.length) ? isl.lobes : [{ dx: 0, dt: 0, rx: isl.rx, rt: isl.rt }];
       lobes.forEach((lb) => ell(h.gx + lb.dx, h.gt + lb.dt, lb.rx, lb.rt, SOLID_COLOR_PALETTE.ROUGH));
       lobes.forEach((lb) => ell(h.gx + lb.dx, h.gt + lb.dt, Math.max(2, lb.rx - 4), Math.max(2, lb.rt - 4), SOLID_COLOR_PALETTE.FAIRWAY_FRINGE));
+      // Explicit island label so the hole reads as land surrounded by sea on both maps.
+      ctx.save();
+      ctx.fillStyle = 'rgba(255,246,225,.92)';
+      ctx.font = '700 ' + Math.max(9, Math.round(W * 0.035)) + 'px Manrope, Arial, sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      const label = 'ISLAND';
+      const lw = ctx.measureText(label).width;
+      const lx = X(h.gx), ly = Y(h.gt);
+      ctx.fillStyle = 'rgba(6,26,22,.55)';
+      ctx.beginPath(); ctx.roundRect(lx - lw / 2 - 7, ly - 9, lw + 14, 18, 9); ctx.fill();
+      ctx.fillStyle = 'rgba(255,246,225,.95)';
+      ctx.fillText(label, lx, ly + 0.5);
+      ctx.restore();
     } else {
       ctx.fillStyle = SOLID_COLOR_PALETTE.ROUGH; ctx.fillRect(0, 0, W, H);
     }
@@ -935,11 +950,6 @@
     }));
   }
   function isCoarse() { return !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches); }
-  function hintHTML() {
-    const putt = currentClub().id === 'putter';
-    if (isCoarse()) return 'Hold <b>Swing</b> to charge · release to ' + (putt ? 'putt' : 'swing');
-    return 'Hold click or <kbd>Space</kbd> to charge · release to ' + (putt ? 'putt' : 'swing');
-  }
   function placeTouchControls() {
     if (!dom.touchControls || !dom.hudBottom) return;
     const r = dom.hudBottom.getBoundingClientRect();
@@ -988,9 +998,10 @@
     dom.holeIntro.classList.remove('is-show'); dom.toast.classList.remove('is-show'); clearTimeout(G.introTimer);
     const best = readBest(); G.round.best = best;
     dom.titleYardage.textContent = HOLES.reduce((s, h) => s + h.yards, 0).toLocaleString('en-US') + ' yards';
-    if (dom.titleHoleNote) dom.titleHoleNote.innerHTML = HOLES[2].name + ' <i>· Par ' + HOLES[2].par + ' · ' + HOLES[2].yards + ' yd</i>';
-    if (best) { dom.titleBest.textContent = formatRel(best.diff); const span = dom.titleBest.parentElement.querySelector('span'); if (span) span.textContent = 'Best round · ' + best.total + ' strokes'; }
-    else { dom.titleBest.textContent = '—'; const span = dom.titleBest.parentElement.querySelector('span'); if (span) span.textContent = 'Your best round'; }
+    // Best-round statistics on the title footer.
+    if (dom.titleBest) dom.titleBest.textContent = best ? String(best.total) : '—';
+    if (dom.titleBestDiff) dom.titleBestDiff.textContent = best ? formatRel(best.diff) : '—';
+    if (dom.titleRounds) dom.titleRounds.textContent = String(readRounds());
     updateHoleFromTitleCamera();
   }
   // Smoothly blend the whole scene (sky, ocean, lights, exposure, fog) toward night.
@@ -1579,7 +1590,7 @@
       '<div><small>This hole</small><strong class="' + scoreClass(d) + '">' + formatRel(d) + '</strong></div><div><small>Round</small><strong class="' + scoreClass(tt.diff) + '">' + formatRel(tt.diff) + '</strong></div></div>' +
       miniCardHTML(G.holeIndex) +
       '<div class="m-actions"><button class="btn btn-primary" data-action="next-hole"><span>Next hole · ' + next.name + '</span><span class="btn-orb" aria-hidden="true">' + ARROW_SVG + '</span></button>' +
-      '<button class="btn btn-line" data-action="guide" data-tab="features">Course guide</button></div>'
+      '<button class="btn btn-line" data-action="guide" data-tab="features">how to play</button></div>'
     );
   }
   function saveFinal() {
@@ -1587,6 +1598,7 @@
     let isBest = false;
     if (!best || tt.diff < best.diff || (tt.diff === best.diff && tt.total < best.total)) {
       isBest = true; writeBest({ total: tt.total, diff: tt.diff, par: tt.par, date: new Date().toISOString().slice(0, 10) });
+    addRound();
     }
     const prev = G.round.best;
     return { tt, best: readBest(), prev, isBest };
@@ -1608,7 +1620,7 @@
       '<tfoot><tr><td></td><td>Total</td><td>' + tt.par + '</td><td>' + tt.total + '</td><td class="' + scoreClass(diff) + '">' + formatRel(diff) + '</td></tr></tfoot></table>' +
       '<div class="final-note"><b>' + bestLine + '</b>' + (info.isBest ? ' — saved to this device.' : ' — ' + roundDiffLabel(Math.max(0, diff - best.diff)) + ' off the pace.') + '</div>' +
       '<div class="m-actions"><button class="btn btn-primary" data-action="play-again"><span>Play again</span><span class="btn-orb" aria-hidden="true">' + ARROW_SVG + '</span></button>' +
-      '<button class="btn btn-line" data-action="guide" data-tab="features">Course guide</button>' +
+      '<button class="btn btn-line" data-action="guide" data-tab="features">how to play</button>' +
       '<button class="btn btn-line" data-action="quit">Title screen</button></div>'
     );
   }
@@ -1619,7 +1631,7 @@
       '<span class="m-eyebrow">Paused · Hole ' + String(def.id).padStart(2, '0') + ' of 09</span>' +
       '<div class="menu-list">' +
       '<button data-action="resume"><strong>Resume round</strong><span class="ml-arrow">→</span></button>' +
-      '<button data-action="guide" data-tab="features"><strong>Course guide</strong><span class="ml-arrow">→</span></button>' +
+      '<button data-action="guide" data-tab="features"><strong>how to play</strong><span class="ml-arrow">→</span></button>' +
       '<button data-action="restart"><strong>Restart round</strong><span class="ml-arrow">→</span></button>' +
       '<button data-action="quit"><strong>Quit to title</strong><span class="ml-arrow">→</span></button>' +
       '</div>' +
@@ -1661,9 +1673,8 @@
         '</div>';
     }
     return '<button class="modal-close" data-action="close-modal" aria-label="Close guide">' + CLOSE_SVG + '</button>' +
-      '<span class="m-eyebrow">Solstice Links · Course guide</span>' +
-      '<h2>Know the <em>links</em>.</h2>' +
-      '<p class="m-sub">Nine freshly drawn holes on the Pebble Coast — two par 5s, five par 4s and two par 3s, laid out in the long light of a summer evening. Layout #' + G.course.code + '.</p>' +
+      '<span class="m-eyebrow">Solstice Links · How to play</span>' +
+      '<h2>How to <em>play</em>.</h2>' +
       '<div class="m-tabs"><button class="m-tab' + (tab === 'how' ? ' is-active' : '') + '" data-action="guide-tab" data-tab="how">How to play</button><button class="m-tab' + (tab === 'features' ? ' is-active' : '') + '" data-action="guide-tab" data-tab="features">Features</button></div>' +
       '<div style="margin-top:4px">' + body + '</div>';
   }

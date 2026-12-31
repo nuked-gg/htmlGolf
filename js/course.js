@@ -419,13 +419,6 @@
     // 1 — minimalist solid-color rough base
     ctx.fillStyle = SOLID_COLOR_PALETTE.ROUGH; ctx.fillRect(0, 0, W, H);
 
-    // Optional meadow patch under a randomly generated flower field
-    if (def.flowerField) {
-      const ff = def.flowerField;
-      ctx.fillStyle = SOLID_COLOR_PALETTE.FLOWER_FIELD_GROUND;
-      ctx.beginPath(); ctx.ellipse(px(ff.x), py(ff.t), rx(ff.rx), ry(ff.rt), 0, 0, TAU); ctx.fill();
-    }
-
     // 2 — fairway surrounds + solid-color fairway
     function traceFairway(extra) {
       ctx.beginPath();
@@ -504,22 +497,6 @@
       blob(1.12); ctx.fillStyle = SOLID_COLOR_PALETTE.BUNKER_RIM; ctx.fill();
       blob(1.0); ctx.fillStyle = SOLID_COLOR_PALETTE.BUNKER_SAND; ctx.fill();
     });
-
-    // 8 — solid-color blossom dots painted on the flower field meadow
-    if (def.flowerField) {
-      const ff = def.flowerField;
-      const ffRng = mulberry32(ff.seed + 7);
-      const cssColors = FLOWER_FIELD_SETTINGS.BLOSSOM_COLORS_CSS;
-      for (let i = 0; i < Math.floor(ff.count * 0.55); i++) {
-        const angle = ffRng() * TAU;
-        const dist = Math.sqrt(ffRng()) * 0.94;
-        const x = ff.x + Math.cos(angle) * ff.rx * dist;
-        const t = ff.t + Math.sin(angle) * ff.rt * dist;
-        if (surfaceAt(x, t) !== 'rough' || heightAt(x, t) < SEA_LEVEL + 0.4) continue;
-        ctx.fillStyle = cssColors[Math.floor(ffRng() * cssColors.length)];
-        ctx.beginPath(); ctx.arc(px(x), py(t), 2.4 + ffRng() * 1.8, 0, TAU); ctx.fill();
-      }
-    }
 
     /* ───────── Terrain mesh ───────── */
     const nx = 132, nt = Math.min(440, Math.round(T_LEN / 1.72));
@@ -982,8 +959,9 @@
       }
     }
     if (rockList.length) {
-      const rockGeo = new T.DodecahedronGeometry(1, 0);
-      const rockMat = new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.96, flatShading: true });
+      // Higher-detail icosphere with smooth normals gives rounded, soft-edged boulders.
+      const rockGeo = new T.IcosahedronGeometry(1, 2);
+      const rockMat = new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.96, flatShading: false });
       const rocks = new T.InstancedMesh(rockGeo, rockMat, rockList.length);
       const pal = [0x8d887a, 0x77766b, 0x9b9282, 0x6c6c63, 0xa39883];
       const dum = new T.Object3D(), col = new T.Color();
@@ -1123,8 +1101,8 @@
       let baseY;
       if (lsSpec.water) {
         baseY = SEA_LEVEL + 2.35;
-        const rg = new T.DodecahedronGeometry(1, 0);
-        const rm = new T.MeshStandardMaterial({ color: 0x7e7a6d, roughness: 0.97, flatShading: true });
+        const rg = new T.IcosahedronGeometry(1, 2);
+        const rm = new T.MeshStandardMaterial({ color: 0x7e7a6d, roughness: 0.97, flatShading: false });
         const rr = mulberry32(rngSeed + 707);
         for (let i = 0; i < 9; i++) {
           const a = rr() * TAU, rd = 1.4 + rr() * 3.4, sc = 1.5 + rr() * 2.2;
